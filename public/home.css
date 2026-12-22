@@ -1,0 +1,368 @@
+/* The editor loads several older themes asynchronously. One scoped layer owns
+   home geometry, including when the viewport changes during startup. */
+@layer home {
+  #deckStart .homeMark {
+    display: none;
+  }
+  #deckStart .deckStartDuel {
+    color: #091b19 !important;
+    -webkit-text-fill-color: #091b19 !important;
+    background: linear-gradient(108deg, #baff3c, #59efbb) !important;
+    text-shadow: none !important;
+    letter-spacing: 0.19em !important;
+    font-weight: 950 !important;
+    border: 1px solid #ceffac !important;
+  }
+  #deckStart :focus-visible {
+    outline: 3px solid #b6ffde !important;
+    outline-offset: 2px !important;
+  }
+  #deckStart .deckHomeBeginnerPanel:not([hidden]) {
+    right: 0 !important;
+    left: auto !important;
+  }
+  #deckStart .deckStartToolsPanel:not([hidden]),
+  #deckStart .deckHomeBeginnerPanel:not([hidden]) {
+    max-height: min(58dvh, 380px) !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+  }
+  #deckStart .deckStartToolItem,
+  #deckStart .deckHomeBeginnerPanel button {
+    min-height: 44px !important;
+  }
+  #deckStart .deckStartTitle {
+    font-size: clamp(40px, 5vw, 74px) !important;
+    text-shadow: 0 4px 20px #050e1f !important;
+  }
+  #deckStart .deckStartSub {
+    color: #fff !important;
+    text-shadow: 0 1px 4px black !important;
+  }
+  #deckStart .deckStartStage:has(.deckStartToolsWrap.open) {
+    z-index: 1200 !important;
+  }
+  @media (max-width: 940px), (max-width: 1180px) and (pointer: coarse) {
+    body:not(.deviceIsPc) #deckStart {
+      --gap: clamp(6px, 1.2dvh, 12px);
+      --inset: clamp(8px, 2.6vw, 18px);
+      --row: clamp(58px, 9.5dvh, 82px);
+      --play: clamp(48px, 7.5dvh, 64px);
+      position: fixed !important;
+      inset: 0 !important;
+      width: 100% !important;
+      height: 100dvh !important;
+      padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+        max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)) !important;
+      box-sizing: border-box !important;
+      overflow: auto !important;
+      display: block !important;
+    }
+    #deckStart .deckStartShell {
+      display: grid !important;
+      grid-template-columns: minmax(0, 1fr) !important;
+      grid-template-rows: minmax(0, 1fr) auto !important;
+      position: relative !important;
+      box-sizing: border-box !important;
+      margin: auto !important;
+      padding: var(--inset) !important;
+      width: 100% !important;
+      max-width: 720px !important;
+      height: 100% !important;
+      min-height: 390px !important;
+      zoom: 1 !important;
+      gap: var(--gap) !important;
+      transform: none !important;
+      overflow: visible !important;
+    }
+    #deckStart
+      :is(
+        .deckStartLeft,
+        .deckStartStage,
+        .deckStartMenu,
+        .deckStartHero,
+        .deckStartTopbar,
+        .deckStartDuel
+      ) {
+      position: relative !important;
+      inset: auto !important;
+      transform: none !important;
+      box-sizing: border-box !important;
+      min-width: 0 !important;
+      min-height: 0 !important;
+      width: 100% !important;
+      height: auto !important;
+      max-height: none !important;
+      max-width: none !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      overflow: visible !important;
+    }
+    #deckStart .deckStartStage {
+      display: grid !important;
+      grid-template-rows: 44px minmax(0, 1fr) var(--play) !important;
+      grid-template-columns: minmax(0, 1fr) !important;
+      grid-row: 1 !important;
+      grid-column: 1 !important;
+      gap: var(--gap) !important;
+      align-items: stretch !important;
+      align-self: stretch !important;
+    }
+    #deckStart
+      :is(
+        .deckStartProfile,
+        .deckStartPass,
+        .deckStartTitleBlock,
+        .deckStartConcept,
+        .deckStartInfo,
+        .deckStartHeroLines,
+        .deckHomeSub
+      ) {
+      display: none !important;
+    }
+    #deckStart .deckStartTopbar {
+      display: grid !important;
+      grid-template-columns: auto auto 44px minmax(0, 1fr) !important;
+      align-items: center !important;
+      gap: clamp(4px, 1.6vw, 12px) !important;
+      z-index: 150 !important;
+    }
+    #deckStart
+      .deckStartTopbar
+      :is(
+        .deckStartPostBtn,
+        .deckStartToolsWrap,
+        .deckStartToolsBtn,
+        .deckHomeBeginnerWrap,
+        [data-beginner-toggle]
+      ) {
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      margin: 0 !important;
+      min-width: 0 !important;
+      max-width: none !important;
+      width: auto !important;
+      min-height: 44px !important;
+      height: 44px !important;
+      padding: 0 !important;
+      position: relative !important;
+      inset: auto !important;
+      transform: none !important;
+    }
+    #deckStart .deckStartTopbar :is(.deckStartPostBtn, .deckStartToolsBtn) {
+      padding: 0 clamp(7px, 2vw, 14px) !important;
+      gap: 5px !important;
+      border-radius: 14px !important;
+    }
+    #deckStart :is(.deckStartPostBtn, .deckStartToolsBtn) b {
+      font-size: 13px !important;
+      white-space: nowrap !important;
+    }
+    #deckStart :is(.deckStartPostBtn, .deckStartToolsBtn) span {
+      display: none !important;
+    }
+    #deckStart .deckStartTopbar [data-beginner-toggle] {
+      width: 44px !important;
+      font-size: 21px !important;
+    }
+    #deckStart #homeDeckCountChip {
+      display: none !important;
+    }
+    #deckStart #obHomeVersion {
+      display: inline-flex !important;
+      justify-self: end !important;
+      min-width: 0 !important;
+      position: static !important;
+      margin: 0 !important;
+      background: transparent !important;
+      box-shadow: none !important;
+      padding: 0 2px !important;
+      border: 0 !important;
+      font-size: 11px !important;
+      color: #bbd7e7 !important;
+      letter-spacing: 0.04em !important;
+    }
+    #deckStart :is(.deckStartToolsWrap, .deckHomeBeginnerWrap):has([aria-expanded='true']) {
+      position: static !important;
+    }
+    #deckStart :is(.deckStartToolsPanel, .deckHomeBeginnerPanel):not([hidden]) {
+      position: absolute !important;
+      top: calc(100% + 6px) !important;
+      right: 0 !important;
+      left: auto !important;
+      width: min(280px, 100%) !important;
+      min-width: 0 !important;
+      transform: none !important;
+      box-sizing: border-box !important;
+      background: #0a192afa !important;
+      z-index: 999 !important;
+    }
+    #deckStart .deckStartToolsPanel:not([hidden]) {
+      left: 0 !important;
+      right: auto !important;
+    }
+    #deckStart .deckStartHero {
+      display: grid !important;
+      place-items: center !important;
+      overflow: hidden !important;
+      grid-template: 100% / 100% !important;
+    }
+    #deckStart .deckStartUnit {
+      grid-area: 1/1 !important;
+      min-height: 0 !important;
+      max-height: 100% !important;
+      height: 100% !important;
+      width: min(94%, 420px) !important;
+      max-width: none !important;
+      inset: auto !important;
+      margin: 0 !important;
+      position: relative !important;
+      transform: none !important;
+    }
+    #deckStart .deckStartUnit::before {
+      background-size: contain !important;
+      background-position: center !important;
+    }
+    #deckStart .homeMark {
+      display: block;
+      position: absolute;
+      bottom: 4%;
+      left: 3%;
+      font: bold italic clamp(28px, 8vw, 48px) / 1 system-ui;
+      letter-spacing: -0.04em;
+      color: white;
+      text-shadow:
+        1px 3px 8px #021326,
+        0 0 18px #040c18;
+      z-index: 100;
+      isolation: isolate;
+    }
+    #deckStart .homeMark span {
+      display: block;
+      font: 800 9px/1.7 system-ui;
+      letter-spacing: 0.16em;
+      color: #a7fadb;
+    }
+    #deckStart .deckStartDuel {
+      display: grid !important;
+      place-items: center !important;
+      height: var(--play) !important;
+      border-radius: 16px !important;
+      font-size: 21px !important;
+      overflow: hidden !important;
+    }
+    #deckStart .deckStartLeft {
+      display: block !important;
+      grid-row: 2 !important;
+      grid-column: 1 !important;
+    }
+    #deckStart .deckStartMenu {
+      display: grid !important;
+      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+      grid-template-rows: none !important;
+      grid-auto-rows: var(--row) !important;
+      gap: var(--gap) !important;
+    }
+    #deckStart .deckHomeBtn {
+      height: 100% !important;
+      min-height: 0 !important;
+      min-width: 0 !important;
+      width: 100% !important;
+      padding: 6px !important;
+      box-sizing: border-box !important;
+      border-radius: 14px !important;
+      display: flex !important;
+      flex-direction: column !important;
+      align-items: flex-start !important;
+      justify-content: space-between !important;
+      gap: 0 !important;
+      overflow: hidden !important;
+      background:
+        linear-gradient(165deg, #0a1d3030, #040910ea),
+        var(--homeArt) center/cover !important;
+    }
+    #deckStart .deckHomeIcon {
+      position: static !important;
+      display: grid !important;
+      place-items: center !important;
+      width: 20px !important;
+      height: 20px !important;
+      min-width: 0 !important;
+      min-height: 0 !important;
+      margin: 0 !important;
+      flex: 0 0 20px !important;
+      font-size: 10px !important;
+    }
+    #deckStart .deckHomeLabel {
+      position: static !important;
+      display: block !important;
+      align-self: flex-end !important;
+      padding: 0 !important;
+      width: auto !important;
+      max-width: 100% !important;
+      white-space: nowrap !important;
+      line-height: 1.3 !important;
+      font-size: clamp(12px, 3.55vw, 16px) !important;
+      text-shadow: 0 1px 4px #000 !important;
+      letter-spacing: 0 !important;
+    }
+    #deckStart .deckHomeBtn:disabled {
+      opacity: 0.68 !important;
+    }
+    body.mobileHomeFit #obDeckBootStatus[data-state='ready'] {
+      top: auto !important;
+      bottom: calc(32dvh + 24px) !important;
+      left: auto !important;
+      right: 8vw !important;
+      transform: none !important;
+      max-width: 76vw !important;
+    }
+    body.mobileHomeFit #obDeckBootStatus {
+      bottom: auto !important;
+      top: 14% !important;
+      font-size: 11px;
+      white-space: normal;
+    }
+  }
+  @media (max-width: 375px) {
+    #deckStart .deckStartTopbar :is(.deckStartPostBtn, .deckStartToolsBtn)::before {
+      display: none !important;
+    }
+  }
+  @media (max-width: 1180px) and (min-width: 560px) and (max-height: 540px) {
+    body:not(.deviceIsPc) #deckStart .deckStartShell {
+      grid-template-columns: minmax(0, 1fr) minmax(258px, 46%) !important;
+      grid-template-rows: minmax(0, 1fr) !important;
+      min-height: 290px !important;
+      max-width: 960px !important;
+    }
+    #deckStart .deckStartLeft {
+      grid-area: 1/2 !important;
+      align-self: center !important;
+    }
+    #deckStart .deckStartMenu {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      grid-auto-rows: clamp(58px, 24dvh, 92px) !important;
+    }
+    #deckStart .deckStartTopbar :is(.deckStartPostBtn, .deckStartToolsBtn)::before {
+      display: none !important;
+    }
+    #deckStart .homeMark {
+      display: none;
+    }
+    body.mobileHomeFit #obDeckBootStatus {
+      left: 26% !important;
+      top: 26% !important;
+      max-width: 40vw;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #deckStart *,
+    #deckStart *::before,
+    #deckStart *::after {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+}

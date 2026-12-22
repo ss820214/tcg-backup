@@ -1,0 +1,311 @@
+// node tests/browser/release.cjs (requires Playwright and its Chromium).
+// All requests are intercepted. No connection, writes, or real accounts are used.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const root = path.resolve(__dirname, '../../public');
+const origin = 'https://local.test/';
+const errors = [];
+let checks = 0;
+
+async function setup(browser) {
+  const p = await browser.newPage({
+    viewport: { width: 360, height: 675 },
+    hasTouch: true,
+    isMobile: true,
+    locale: 'ja-JP',
+    reducedMotion: 'reduce',
+  });
+  p.setDefaultTimeout(12000);
+  p.on('pageerror', (e) => errors.push(e.stack || e.message));
+  p.on('console', (m) => {
+    if (m.type() === 'error' && /battle render|onSnapshot|cpuDriver/.test(m.text()))
+      errors.push(m.text());
+  });
+  await p.route('**/*', (r) => {
+    const u = new URL(r.request().url());
+    if (u.hostname === 'www.gstatic.com' && u.pathname.startsWith('/firebasejs/'))
+      return r.fulfill({
+        path: path.join(__dirname, 'firebase-fixture.js'),
+        contentType: 'text/javascript',
+        headers: { 'access-control-allow-origin': '*' },
+      });
+    if (u.origin + '/' !== origin) return r.abort();
+    if (u.pathname === '/battle.html' && u.searchParams.get('player') !== 'a')
+      return r.fulfill({ contentType: 'text/html', body: '<title>Room created</title>' });
+    let f = path.resolve(root, '.' + decodeURIComponent(u.pathname));
+    if (!f.startsWith(root + path.sep)) return r.abort();
+    if (f.includes('home-mascot-')) f = path.join(root, 'assets/home/home-mascot-tokiori-20260911.png');
+    if (!fs.existsSync(f)) {
+      if (/\.(js|css|html)$/.test(f)) errors.push('Missing ' + u.pathname);
+      return r.fulfill({ status: 404, body: '' });
+    }
+    return r.fulfill({ path: f });
+  });
+  await p.addInitScript(() => {
+    const query = new URLSearchParams(location.search);
+    const id = query.get('player') || 'a';
+    window.testUid = 'test-' + id;
+    const deck = {
+      nabe_tate: 4,
+      itou1: 4,
+      normal_arm: 4,
+      normal_bokusi: 4,
+      kenkyuui: 4,
+      s002: 4,
+      s003: 4,
+      s007: 2,
+    };
+    window.testDb = new Map(
+      Object.keys(deck).map((key) => [
+        'cards/' + key,
+        { name: key, kind: 'unit', type: '水', hp: 40, sp: 20, cost: 1, actions: [] },
+      ]),
+    );
+    if (!query.has('room')) return;
+    const gameMode = query.get('gameMode') || 'invasion';
+    const room = 'rooms/1234/';
+    testDb.set('rooms/1234', {
+      gameMode,
+      memberIds: ['a', 'b'],
+      memberOwners: { a: 'test-a', b: 'test-b' },
+      ownerUid: 'test-a',
+      status: 'waiting',
+    });
+    for (const key of ['a', 'b'])
+      testDb.set(room + 'players/' + key, { uid: 'test-' + key, ready: false, name: key, deck });
+    if (!/game|victory/.test(location.pathname)) return;
+    testDb.set(room + 'game/match', {
+      gameMode,
+      seatA: 'a',
+      seatB: 'b',
+      field: 'danger',
+      decks: { A: deck, B: deck },
+      exSupport: { A: 'exA', B: 'exB' },
+      participantUids: { A: 'test-a', B: 'test-b' },
+    });
+    if (location.pathname.endsWith('victory.html'))
+      testDb.set(room + 'game/state', {
+        gameMode,
+        winner: 'A',
+        turnSeq: 17,
+        infil: { A: 3, B: 1 },
+        units: [],
+        log: [],
+        kills: { A: 1, B: 2 },
+      });
+  });
+  return p;
+}
+async function open(p, page) {
+  await p.goto(origin + page, { waitUntil: 'domcontentloaded' });
+  assert.deepEqual(errors, []);
+}
+async function home(p) {
+  await open(p, 'index.html');
+  await p.waitForSelector('html[data-deck-boot-state=ready]', { state: 'attached', timeout: 30000 });
+  for (const [width, height] of [
+    [320, 568],
+    [360, 670],
+    [390, 844],
+    [412, 915],
+    [768, 1024],
+    [640, 320],
+    [844, 390],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await p.waitForTimeout(240);
+    const failures = await p.evaluate(() => {
+      const issues = [];
+      const controls = [
+        ...document.querySelectorAll(
+          '.deckHomeBtn,.deckStartDuel,.deckStartPostBtn,.deckStartToolsBtn,.deckHomeBeginnerBtn,#obHomeVersion',
+        ),
+      ];
+      if (controls.length !== 11) issues.push('count: ' + controls.length);
+      const seen = [];
+      for (const el of controls) {
+        const r = el.getBoundingClientRect();
+        if (
+          r.left < 0 ||
+          r.right > innerWidth + 1 ||
+          r.top < 0 ||
+          r.bottom > innerHeight + 1 ||
+          r.height < (el.id ? 12 : 43.9)
+        )
+          issues.push(el.outerHTML.slice(0, 70));
+        if (
+          seen.some(
+            (a) =>
+              Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top) > 1 &&
+              Math.min(a.right, r.right) - Math.max(a.left, r.left) > 1,
+          )
+        )
+          issues.push('overlap: ' + el.className);
+        if (
+          !el.id &&
+          !el.disabled &&
+          !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+        )
+          issues.push('covered: ' + el.className);
+        seen.push(r);
+      }
+      for (const label of document.querySelectorAll('.deckHomeBtn .deckHomeLabel'))
+        if (label.scrollWidth > label.clientWidth + 1) issues.push('label: ' + label.textContent);
+      return issues;
+    });
+    assert.deepEqual(failures, [], width + 'x' + height + ' ' + JSON.stringify(failures));
+    checks++;
+  }
+  await p.setViewportSize({ width: 320, height: 568 });
+  for (const [trigger, panel] of [
+    ['[data-beginner-toggle]', '#deckHomeBeginnerPanel'],
+    ['[data-start-tools-toggle]', '#deckStartToolsPanel'],
+  ]) {
+    await p.locator(trigger).tap();
+    await p.locator(panel).waitFor({ state: 'visible' });
+    const box = await p.locator(panel).boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 320 && box.y + box.height <= 568, JSON.stringify(box));
+    await p.keyboard.press('Escape');
+    await p.locator(panel).waitFor({ state: 'hidden' });
+    checks++;
+  }
+  await p.locator('.deckStartDuel').tap();
+  await p.waitForURL('**/play.html');
+}
+async function play(p) {
+  const key = 'tcg_deck_local_v20260202_30';
+  await p.addInitScript((key) => {
+    localStorage.setItem(key, '{"draft":3}');
+    localStorage.setItem('tcg_ex_support_v20260202_30', 'old-ex');
+  }, key);
+  await open(p, 'play.html');
+  await p.waitForSelector('[data-play-ready]');
+  assert.ok(await p.isDisabled('#solo'));
+  await p.click('#practiceDeck');
+  assert.ok(await p.isEnabled('#solo'));
+  await p.click('#refreshDeck');
+  assert.ok(await p.isDisabled('#solo'));
+  await p.click('#practiceDeck');
+  assert.equal(await p.evaluate((k) => localStorage.getItem(k), key), '{"draft":3}');
+  assert.equal(await p.evaluate(() => localStorage.getItem('tcg_ex_support_v20260202_30')), 'old-ex');
+  await p.fill('#joinCode', '００００');
+  await p.press('#joinCode', 'Enter');
+  await p.waitForFunction(() => document.querySelector('#message').innerText.includes('0000'));
+  await p.context().setOffline(true);
+  await p.waitForFunction(() => document.querySelector('#solo').disabled);
+  await p.context().setOffline(false);
+  await p.waitForFunction(() => !document.querySelector('#solo').disabled);
+  for (const [width, height] of [
+    [320, 568],
+    [360, 675],
+    [412, 915],
+  ]) {
+    await p.setViewportSize({ width, height });
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    checks++;
+  }
+  await p.check('input[value=invasion]');
+  await p.locator('#solo').evaluate((b) => b.click());
+  await p.waitForTimeout(50);
+  await p.waitForURL('**/battle.html?**', { waitUntil: 'commit' });
+  const query = new URL(p.url()).searchParams;
+  assert.equal(query.get('gameMode'), 'invasion');
+  assert.equal(query.get('solo'), '1');
+  checks++;
+}
+async function lobby(p) {
+  await open(p, 'battle.html?room=1234&player=a&solo=1');
+  await p.click('#readyBtn');
+  await p.waitForFunction(() => testDb.get('rooms/1234/players/a').ready);
+  assert.equal(await p.evaluate(() => testDb.has('rooms/1234/players/cpu')), false);
+  await p.click('#readyBtn');
+  await p.waitForFunction(() => !testDb.get('rooms/1234/players/a').ready);
+  checks++;
+}
+async function board(p) {
+  await p.setViewportSize({ width: 360, height: 675 });
+  for (const [id, mode] of [
+    ['a', 'default'],
+    ['a', 'invasion'],
+    ['b', 'invasion'],
+  ]) {
+    await open(p, 'game.html?room=1234&player=' + id + '&gameMode=' + mode);
+    await p.waitForFunction(
+      (n) =>
+        document.querySelectorAll('#board .cell[data-x]').length === n &&
+        document.querySelector('#battleConnection')?.hidden,
+      mode === 'default' ? 35 : 81,
+    );
+    const state = await p.evaluate(() => testDb.get('rooms/1234/game/state'));
+    assert.equal(state.fieldId, 'danger');
+    assert.deepEqual(state.ex, { A: 'exA', B: 'exB' });
+    assert.equal(state.hands.A.length, 5);
+    assert.equal(state.decks.B.length, 25);
+    checks++;
+    if (mode === 'default') {
+      assert.ok(await p.isHidden('#invasionTools'));
+      continue;
+    }
+    if (id === 'b') {
+      await p.evaluate(async () => {
+        const { updateDoc } = await import(
+          'https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js'
+        );
+        await updateDoc('rooms/1234/game/state', { turn: 'B', turnSeq: 2 });
+      });
+    }
+    await p.locator('[data-fence-tool=h]').tap();
+    await p.locator('.cell[data-x="2"][data-y="3"]').tap();
+    await p.waitForFunction(() => document.querySelectorAll('.invasionFence').length === 2);
+    const result = await p.evaluate(() => testDb.get('rooms/1234/game/state'));
+    assert.equal(result.fences[0].y, id === 'a' ? 3 : 4);
+    assert.equal(result.mana[id.toUpperCase()].cur, 0);
+    const visible = await p.evaluate(
+      () =>
+        document.querySelector('#board').getBoundingClientRect().bottom <=
+        document.querySelector('#mobileBattleNav').getBoundingClientRect().top,
+    );
+    assert.ok(visible, 'last row clear of mobile controls');
+    await p.context().setOffline(true);
+    await p.waitForSelector('#battleConnection');
+    await p.context().setOffline(false);
+    await p.waitForSelector('#battleConnection', { state: 'hidden' });
+    checks++;
+  }
+}
+async function result(p) {
+  await open(p, 'victory.html?room=1234&player=a&winner=B&seat=B&turnSeq=700');
+  await p.waitForFunction(() => document.getElementById('turnV')?.textContent === '17');
+  assert.equal(await p.textContent('#infilV'), '3');
+  assert.match(await p.innerText('body'), /VICTORY|勝利/);
+  checks++;
+}
+(async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    args: ['--disable-gpu'],
+  });
+  try {
+    for (const scenario of [play, lobby, board, result, home]) {
+      const p = await setup(browser);
+      try {
+        await scenario(p);
+        assert.deepEqual(errors, []);
+        console.log('PASS', scenario.name);
+      } catch (error) {
+        console.error('FAIL', scenario.name, errors.slice(-3));
+        throw error;
+      } finally {
+        await p.close();
+      }
+    }
+    console.log('PASS', checks, 'browser checks');
+  } finally {
+    await browser.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

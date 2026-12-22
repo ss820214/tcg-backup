@@ -87,3 +87,38 @@ for(let i=0;i<3;i++){const u={id:'inv'+i,owner:'A',x:i,y:0,hp:10};inv.units.push
 assert.equal(invasion.invasionWinner(inv),'A');
 assert.equal(inv.units.length,0);
 console.log('PASS v1.3.0: mode persistence, guest synchronization, fence and invasion scoring');
+
+// v1.4.0: race the same transaction service as PLAY and the lobby.
+const owner=args('host2','p1','6781'),visitor=args('guest2','p2','6781');
+await rooms.enter({...owner,mode:'create'});
+await rooms.enter(visitor);
+const memberPath='rooms/6781/players/p2';
+await rooms.changeSeat({...visitor,ready:true});
+const savedVersion=versions.get('rooms/6781');
+await rooms.enter({...visitor,profile:{deck:{}}});
+assert.equal(versions.get('rooms/6781'),savedVersion,'resume does not rewrite room membership');
+assert.equal(docs.get(memberPath).ready,true);
+assert.deepEqual(docs.get(memberPath).deck,PRACTICE_DECK);
+await assert.rejects(rooms.changeSeat({...visitor,uid:owner.uid,ready:false}),/参加情報/);
+await assert.rejects(rooms.changeSeat({...visitor,field:'swamp'}),/準備/);
+await rooms.changeSeat({...visitor,ready:false});
+await rooms.changeSeat({...visitor,field:'swamp'});
+assert.equal(docs.get(memberPath).desiredField,'swamp');
+await rooms.leave(owner);
+await assert.rejects(rooms.changeSeat({...visitor,ready:true}),/終了/);
+await rooms.leave(visitor);
+assert.equal(docs.get('rooms/6781').status,'closed','last guest cannot reopen host-closed room');
+await assert.rejects(rooms.enter({...visitor,playerId:'new-player'}),/終了/);
+const raceSeat={...owner,code:'6782'};
+await rooms.enter({...raceSeat,mode:'create'});
+await Promise.allSettled([rooms.leave(raceSeat),rooms.changeSeat({...raceSeat,ready:true})]);
+assert.equal(docs.get('rooms/6782').status,'closed');
+assert.equal(docs.has('rooms/6782/players/p1'),false,'late READY must never recreate a seat');
+const soloArgs={...owner,code:'6783'};
+await rooms.enter({...soloArgs,mode:'solo'});
+await rooms.changeSeat({...soloArgs,ready:true,cpuStyle:'infiltration'});
+assert.equal(docs.get('rooms/6783/players/cpu').cpuStyle,'infiltration');
+put('rooms/6783/game/match',{seatA:'p1',seatB:'cpu',field:'swamp'});
+await assert.rejects(rooms.changeSeat({...soloArgs,ready:false}),/開始/);
+assert.equal((await rooms.enter(soloArgs)).field,'swamp');
+console.log('PASS v1.4.0: READY races, participant isolation, immutable closure, solo style and match field');

@@ -3,36 +3,21 @@ import { getCachedCardCollection } from "./card_catalog_cache.js?v=20261021_read
 import { STARTER_SUPPORT_CARD_MAP } from "./starter_support_cards.js?v=20260706_starter_support_all1";
 import { FAIRY_TALE_CARDS } from "./fairy_tale_cards.js?v=20260726_fairy_rate_down1";
 import { JEWEL_CARDS } from "./jewel_cards.js?v=20260828_jewel_art1";
-﻿// public/victory_screen.js
-// v20260723_starter_series1
-// - FIX: win/lose judgment uses seat/winner (result param is fallback)  [kept]
-// - NEW: Safe return button uses fixed internal URLs instead of browser history
-// - NEW: If turnSeq/kills/infil params are missing/0, fetch from Firestore game/state and compute infil
-//
-// v1.10.0 - Victory/Defeat screen + Winner deck radar/recipe (no libs) : confetti + fireworks + stats + buttons
-// NOTE: game.js passes URL parameters to this screen.
-// Added:
-// - Fetch winner player's deck from Firestore
-// - Evaluate deck (deck_radar.js) + show radar
-// - Show deck recipe list + copy button
-// - Show EX card (if exists)
-//
-// Keep:
-// - Original layout/FX/buttons intact as much as possible
-
+import {resolveStoredResult} from './match_result_validation.js?v=20261222_v140';
+import {validPlayerId,validRoomCode,forgetMatch} from './room_session.js?v=20261222_v140';
 import { computeInfil } from "./game_state.js?v=20260228_5";
 import { renderBattleDetails } from "./battle_result_details.js?v=20261020a";
 import { evaluateDeck, drawRadar } from "./deck_radar.js?v=20261116_radar_stable1";
 import { db,ensureSignedIn } from "./auth.js?v=20260627_user1";
-await ensureSignedIn();
-import { recordMatchResult } from "./user_store.js?v=20260723_starter_series1";
+
+import { recordMatchResult } from "./user_store.js?v=20261222_v140";
 
 // Firebase (same style as game.js)
 import {
   doc,
   collection,
   getDocs,
-  getDoc,
+  getDoc, getDocFromServer,
 } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -68,27 +53,41 @@ function safeNavigate(url){
   location.replace(url || buildDeckUrl());
 }
 
-// ===== Win/loss is decided by seat/winner; result is fallback =====
-const seat = (params.get("seat") || "").toUpperCase();          // A/B
-const winner = (params.get("winner") || "").toUpperCase();      // A/B
-const resultParam = (params.get("result") || "").toLowerCase(); // win/lose (fallback)
-const reason = params.get("reason") || "";
-
-// If seat/winner are present, trust them for the final result.
-const seatOK = (seat === "A" || seat === "B");
-const winnerOK = (winner === "A" || winner === "B");
-const result = (seatOK && winnerOK)
-  ? (seat === winner ? "win" : "lose")
-  : resultParam;
-
-const isWin = result === "win";
-const isLose = result === "lose";
-
-const turnSeq = Number(params.get("turnSeq") || "0");
-const killsA = Number(params.get("killsA") || "0");
-const killsB = Number(params.get("killsB") || "0");
-const infilA = Number(params.get("infilA") || "0");
-const infilB = Number(params.get("infilB") || "0");
+// URL values only locate the match. Read one consistent final score for all panels.
+function resultUnavailable(message){
+  const status=document.createElement('main');
+  status.style.cssText='max-width:32rem;margin:20vh auto;padding:20px;font:16px/1.8 system-ui;background:#102332;color:white;border-radius:16px';
+  status.setAttribute('role','alert');
+  status.textContent=message;
+  const back=document.createElement('a');
+  back.href='./play.html';back.textContent='対戦準備に戻る';back.style.cssText='display:block;color:#84f7d4;padding-top:14px';
+  status.append(back);document.body.append(status);
+}
+async function readResult(){
+  if(!validRoomCode(roomId)||!validPlayerId(playerId))return null;
+  const {uid}=await ensureSignedIn();
+  const [match,board,member]=await Promise.all([
+    getDocFromServer(doc(db,'rooms',roomId,'game','match')),
+    getDocFromServer(doc(db,'rooms',roomId,'game','state')),
+    getDocFromServer(doc(db,'rooms',roomId,'players',playerId))
+  ]);
+  const resolved=resolveStoredResult({uid,playerId,match:match.data(),state:board.data(),player:member.data()});
+  if(!resolved)return null;
+  forgetMatch(uid,undefined,roomId);
+  return {...resolved,match,member,state:board.data()};
+}
+const verified=await readResult().catch(()=>null);
+if(!verified){
+  resultUnavailable('対戦結果を確認できません。接続とログイン中のアカウントを確認し、対戦準備から入り直してください。');
+}
+if(verified){
+const {seat,winner,result,state:finalState}=verified;
+const reason=finalState.gameMode==='invasion'?'侵略戦 ／ 累計3体の侵入':'通常戦';
+const isWin=result==='win',isLose=result==='lose';
+const turnSeq=Number(finalState.turnSeq)||0;
+const killsA=Number(finalState.kills?.A)||0,killsB=Number(finalState.kills?.B)||0;
+const scored=computeInfil(finalState);
+const infilA=Number(scored.infilA)||0,infilB=Number(scored.infilB)||0;
 
 function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
 
@@ -101,8 +100,8 @@ function escapeHtml(s){
     .replaceAll("'","&#039;");
 }
 
-const matchRef = doc(db, "rooms", roomId, "game", "match");
-const stateRef = doc(db, "rooms", roomId, "game", "state");
+
+
 const playerRef = (pid) => doc(db, "rooms", roomId, "players", pid);
 
 // =====================
@@ -932,7 +931,7 @@ async function loadWinnerDeckAndRender(){
     await loadCards();
 
     // Resolve winner playerId from match seats.
-    const ms = await getDoc(matchRef);
+    const ms = verified.match;
     if (!ms.exists()) throw new Error("match missing");
     const m = ms.data() || {};
     const seatA = m.seatA;
@@ -940,7 +939,7 @@ async function loadWinnerDeckAndRender(){
     const winnerPid = (winner === "A") ? seatA : (winner === "B") ? seatB : null;
     if (!winnerPid) throw new Error("winnerPid missing");
 
-    const ps = await getDoc(playerRef(winnerPid));
+    const ps = winnerPid===playerId ? verified.member : await getDoc(playerRef(winnerPid));
     if (!ps.exists() && !m.decks?.[winner]) throw new Error("winner player missing");
     const p = ps.data() || {};
 
@@ -994,37 +993,9 @@ async function loadWinnerDeckAndRender(){
 }
 
 // =====================
-// Counts (turn/kills/infil) : URL params fallback -> Firestore state
-// =====================
+// Animate only the values from the verified match.
 async function initAndAnimateCounts(){
-  let tSeq = Number.isFinite(turnSeq) ? turnSeq : 0;
-  let kA = Number.isFinite(killsA) ? killsA : 0;
-  let kB = Number.isFinite(killsB) ? killsB : 0;
-  let iA = Number.isFinite(infilA) ? infilA : 0;
-  let iB = Number.isFinite(infilB) ? infilB : 0;
-
-  const allZero = (!tSeq && !kA && !kB && !iA && !iB);
-  const shouldFetch = allZero && !!roomId;
-
-  if (shouldFetch) {
-    try{
-      const ss = await getDoc(stateRef);
-      if (ss.exists()){
-        const s = ss.data() || {};
-        tSeq = Number(s.turnSeq ?? 0);
-        kA = Number(s.kills?.A ?? 0);
-        kB = Number(s.kills?.B ?? 0);
-
-        // infil is computed
-        const inf = computeInfil(s);
-        iA = Number(inf?.infilA ?? 0);
-        iB = Number(inf?.infilB ?? 0);
-      }
-    } catch(e){
-      console.warn("[victory] state fetch failed", e);
-    }
-  }
-
+  const tSeq=turnSeq,kA=killsA,kB=killsB,iA=infilA,iB=infilB;
   const myKills = (seat === "A") ? kA : (seat === "B") ? kB : 0;
   const myInfil = (seat === "A") ? iA : (seat === "B") ? iB : 0;
 
@@ -1111,15 +1082,7 @@ async function recordUserResultOnce(stats = {}) {
 injectBaseStyles();
 mountLayout();
 renderResultReport();
-if (roomId) {
-  getDoc(stateRef).then(snap=>{
-    if(snap.exists()) renderBattleDetails(document.getElementById("battleActionDetails"),snap.data(),seat);
-    else document.getElementById("battleActionDetails").textContent="対戦履歴が見つかりませんでした";
-  }).catch(err=>{
-    console.warn("[result detail]",err);
-    document.getElementById("battleActionDetails").textContent="詳細ログを読み込めませんでした";
-  });
-}
+renderBattleDetails(document.getElementById("battleActionDetails"),finalState,seat);
 wireButtons();
 startBg();
 startConfettiAndFireworks();
@@ -1127,7 +1090,7 @@ startConfettiAndFireworks();
 // First tiny sound; it is okay if the browser blocks autoplay.
 setTimeout(()=> tryBeep(isWin ? 784 : 196, 0.05), 30);
 
-// counts (URL -> state fallback) + user history/reward
+// History writes also verify the result inside the transaction.
 initAndAnimateCounts().then(recordUserResultOnce).catch((e) => {
   console.warn("[victory] counts failed", e);
   recordUserResultOnce();
@@ -1135,3 +1098,5 @@ initAndAnimateCounts().then(recordUserResultOnce).catch((e) => {
 
 // Winner deck load (non-blocking)
 loadWinnerDeckAndRender();
+
+}

@@ -15,9 +15,9 @@ const home = read("public/index.html");
 const deck = read("public/deck.js");
 const playHtml = read("public/play.html");
 
-assert.match(home, /id="deckVersionPill">v1\.3\.0/);
-assert.match(deck, /"V1\.3\.0"/);
-assert.match(home, /deck\.js\?v=20261126_v130/);
+assert.match(home, /id="deckVersionPill">v1\.4\.0/);
+assert.match(deck, /"V1\.4\.0"/);
+assert.match(home, /deck\.js\?v=20261222_v140/);
 
 // Browser defense headers must be included without overriding the existing
 // no-cache rules, and no new billable Firebase products are configured.
@@ -25,6 +25,8 @@ const globalHeaders = hosting.hosting.headers.find(h => h.source === "**")?.head
 const val = key => globalHeaders.find(h => h.key === key)?.value || "";
 assert.equal(val("X-Content-Type-Options"), "nosniff");
 assert.equal(val("X-Frame-Options"), "DENY");
+for(const rule of ["frame-ancestors 'none'","base-uri 'self'","object-src 'none'"])
+  assert.ok(val("Content-Security-Policy").includes(rule));
 assert.match(val("Referrer-Policy"), /strict-origin/);
 assert.match(val("Strict-Transport-Security"), /max-age/);
 assert.ok(hosting.hosting.headers.some(h=>h.source === "**/*.html"));
@@ -52,10 +54,10 @@ assert.match(libCore, /where\("title","==",title\),where\("visibility","==","pub
 
 // All entry points use one atomic capacity reservation; validated behavior is covered by v1.2.2 integration tests.
 assert.match(play, /rooms.enter/);
-assert.match(playHtml, /play\.js\?v=20261126_invasion1/);
+assert.match(playHtml, /play\.js\?v=20261222_v140/);
 const roomService=read("public/room_session.js");
 assert.match(roomService,/runTransaction/);
-assert.match(roomService,/next.length>2/);
+assert.match(roomService,/next\.length\s*>\s*2/);
 
 // Rules preserve owners' access and only reveal publicly listed decks,
 // link-only decks by ID, and the recipient's private grant.
@@ -69,4 +71,4 @@ assert.match(rules, /ownDeck\(resource\.data\) && ownDeck\(request\.resource\.da
 assert.match(rules, /adminGrant\(resource\.data\)/);
 assert.doesNotMatch(rules, /^\s*allow read:\s*if\s*true/m);
 
-console.log("v1.2.0 free-ten-user security regressions: 31 checks passed (rules not emulator-tested)");
+console.log("v1.2.0 free-ten-user security regressions: checks passed (rules not emulator-tested)");

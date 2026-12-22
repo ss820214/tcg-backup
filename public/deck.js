@@ -2337,7 +2337,7 @@ function ensureDeckStartElement() {
 
   // Home and deck editor share one release label to prevent stale home versions.
   const homeReleaseVersion = (
-    document.getElementById("deckVersionPill")?.textContent || "V1.3.0"
+    document.getElementById("deckVersionPill")?.textContent || "V1.4.0"
   ).trim().toUpperCase();
 
   const homeHtml = `
@@ -2393,6 +2393,7 @@ function ensureDeckStartElement() {
               <span>TOOLS</span><b>ツール</b>
             </button>
             <div class="deckStartToolsPanel" id="deckStartToolsPanel" data-start-tools-panel hidden>
+              <button class="deckStartToolItem" type="button" data-home-action="login" data-utility-icon="ID">ログイン・引き継ぎ</button>
               <button class="deckStartToolItem" type="button" data-home-action="tier" data-utility-icon="T">ティア表</button>
               <button class="deckStartToolItem" type="button" data-home-action="carddex" data-utility-icon="C">カード図鑑</button>
               <button class="deckStartToolItem" type="button" data-home-action="dice" data-utility-icon="D">ダイス</button>
@@ -2534,6 +2535,7 @@ function ensureDeckStartElement() {
 
         <div class="deckStartHero">
           <div class="deckStartHeroLines" aria-hidden="true"></div>
+          <div class="homeMark" aria-hidden="true">0バト<span>TACTICAL CARD BATTLE</span></div>
           <div class="deckStartUnit" aria-hidden="true">
             <div class="obHomeFloatEcho"></div>
             <div class="obHomeFloatArt"></div>
@@ -2543,12 +2545,12 @@ function ensureDeckStartElement() {
             <div class="deckStartArm right"></div>
           </div>
           <div class="deckStartTitleBlock">
-            <h1 class="deckStartTitle">TCG<br />OBATO</h1>
-            <p class="deckStartSub">デッキを組み、育てたカードで戦場へ。まずは下のボタンからモードを選んでね。</p>
+            <h1 class="deckStartTitle">0バト</h1>
+            <p class="deckStartSub">戦略と運で勝利を掴み取れ！</p>
           </div>
         </div>
 
-        <button class="deckStartDuel" type="button" data-home-action="play">PLAY</button>
+        <button class="deckStartDuel" type="button" data-home-action="play" aria-label="PLAY 対戦準備へ">PLAY</button>
         <div class="deckStartLexicon" data-lexicon hidden>
           <div class="deckStartLexiconPanel" role="dialog" aria-label="属性と状態異常のミニ辞典">
             <div class="deckStartLexiconHead">
@@ -2913,6 +2915,7 @@ function setupDeckStartScreen(opts = {}) {
   const toolsPanel = deckStartEl.querySelector("[data-start-tools-panel]");
   const setToolsOpen = (open) => {
     if (!toolsToggle || !toolsPanel || !toolsWrap) return;
+    if (open) setBeginnerOpen(false);
     toolsWrap.classList.toggle("open", !!open);
     toolsPanel.hidden = !open;
     toolsToggle.setAttribute("aria-expanded", open ? "true" : "false");
@@ -2946,6 +2949,10 @@ function setupDeckStartScreen(opts = {}) {
     beginnerWrap.closest(".deckStartStage")?.classList.toggle("beginnerMenuOpen", open);
     beginnerToggle.setAttribute("aria-expanded", String(open));
   };
+  deckStartEl.addEventListener("pointerdown", event => {
+    if (!beginnerWrap.contains(event.target)) setBeginnerOpen(false);
+    if (!toolsWrap.contains(event.target)) setToolsOpen(false);
+  }, true);
   // Capture before legacy homepage click/gesture handlers can swallow the tap.
   beginnerToggle?.addEventListener("click", (e) => {
     e.preventDefault();
@@ -2979,7 +2986,9 @@ function setupDeckStartScreen(opts = {}) {
   deckStartEl.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       e.preventDefault();
-      close();
+      if (!beginnerPanel.hidden) { setBeginnerOpen(false); beginnerToggle.focus(); }
+      else if (!toolsPanel.hidden) { setToolsOpen(false); toolsToggle.focus(); }
+      else close();
     }
   });
 }

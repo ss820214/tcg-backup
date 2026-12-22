@@ -1,4 +1,5 @@
-import {createRoomService,rememberMatch,forgetMatch} from "./room_session.js?v=20261126_invasion1";
+import {validDeckMap} from './starter_practice.js?v=20261222_v140';
+import {createRoomService,rememberMatch,forgetMatch,validRoomCode,validPlayerId} from "./room_session.js?v=20261222_v140";
 import { mergeBattleCardDefinitions } from "./battle_card_catalog.js?v=20261114_flow1";
 import { STARTER_SUPPORT_CARD_MAP } from "./starter_support_cards.js?v=20260706_starter_support_all1";
 import { FAIRY_TALE_CARDS } from "./fairy_tale_cards.js?v=20260726_fairy_rate_down1";
@@ -39,15 +40,13 @@ function beep(freq = 880, ms = 70, gain = 0.04) {
 }
 
 
-import { ensureSignedIn } from "./auth.js";
+import { auth, ensureSignedIn } from "./auth.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js";
 import {
   getFirestore,
   collection,
   doc,
   onSnapshot,
-  updateDoc, // ← 使わなくなるなら消してOK
-  setDoc, // ★追加
   getDoc,
   Timestamp,
   query,
@@ -93,26 +92,12 @@ function showLobbyFailure(stage, error) {
 
 const authUser = await ensureSignedIn().catch(error => { showLobbyFailure("ログイン認証", error); throw error; });
 const authUid = authUser?.uid || "";
-console.log("[battle] auth ok", authUid);
+
 // =====================
 // URL params
 // =====================
 const qs = new URLSearchParams(location.search);
 
-function newRoomCode4() {
-  return String(Math.floor(1000 + Math.random() * 9000));
-}
-function newPlayerId() {
-  return crypto.randomUUID?.() ?? "p" + Math.random().toString(16).slice(2);
-}
-function isValidRoomCode4(v) {
-  const s = String(v || "").trim();
-  return /^\d{4}$/.test(s) && s !== "0000";
-}
-function sanitizeRoomId(v) {
-  const s = String(v || "").trim();
-  return isValidRoomCode4(s) ? s : newRoomCode4();
-}
 function normalizeFieldId(f, opts = {}) {
   const fallback = opts.fallback ?? "grass";
   const raw = String(f ?? "").trim();
@@ -123,35 +108,17 @@ function normalizeFieldId(f, opts = {}) {
   return fallback;
 }
 
-const rawRoomId = qs.get("room");
-const rawPlayerId = qs.get("player");
-let roomId = sanitizeRoomId(rawRoomId);
-let playerId = rawPlayerId || newPlayerId();
-const action = (qs.get("action") || "join").toLowerCase();
-
-const isSolo =
-  qs.get("solo") === "1" || (qs.get("mode") || "").toLowerCase() === "solo";
-
-const fieldIdParam = normalizeFieldId(qs.get("field"), { fallback: "" });
-
-if (roomId !== rawRoomId || playerId !== rawPlayerId) {
-  const fixedUrl = new URL(location.href);
-  fixedUrl.searchParams.set("room", roomId);
-  fixedUrl.searchParams.set("player", playerId);
-  history.replaceState(null, "", fixedUrl.toString());
+const roomId=qs.get('room'), playerId=qs.get('player');
+if(!validRoomCode(roomId)||!validPlayerId(playerId)){
+ location.replace('./play.html');
+ throw Error('参加情報が不正です。');
 }
-
-if (!roomId || !playerId) {
-  alert("URLに room / player がありません");
-  throw new Error("missing room/player");
-}
-
-// mode=solo だけで来た場合も solo=1 を自動付与して統一
-if (!qs.get("solo") && (qs.get("mode") || "").toLowerCase() === "solo") {
-  const u = new URL(location.href);
-  u.searchParams.set("solo", "1");
-  history.replaceState(null, "", u.toString());
-}
+const fieldIdParam=normalizeFieldId(qs.get('field'), {fallback:''});
+let lobbyClosed=false, readyBusy=false;
+const roomRef=doc(db,'rooms',roomId);
+const initialRoom=await getDoc(roomRef).catch(error=>{showLobbyFailure('ルームの確認',error);throw error;});
+const isSolo=initialRoom.data()?.solo===true||initialRoom.data()?.mode==='solo';
+const lobbyGameMode=initialRoom.data()?.gameMode==='invasion'?'invasion':'default';
 
 // =====================
 // DOM
@@ -209,10 +176,7 @@ function updateCpuStylePanel(isReady = false) {
 if (isSolo) {
   for (const input of cpuStyleInputs) input.addEventListener("change", () => {
     updateCpuStylePanel(false);
-    if (cpuBooted) {
-      void setDoc(cpuRef, { cpuStyle: selectedCpuStyle(), updatedAt: serverTimestamp() }, {merge:true})
-        .catch(e => console.warn("[cpu style] failed to save",e));
-    }
+
   });
 }
 updateCpuStylePanel(false);
@@ -227,8 +191,6 @@ const cpuRef = doc(db, "rooms", roomId, "players", CPU_ID);
 const playersRef = collection(db, "rooms", roomId, "players");
 const myRef = doc(db, "rooms", roomId, "players", playerId);
 const matchRef = doc(db, "rooms", roomId, "game", "match");
-let lobbyGameMode="default";
-try {const r=await getDoc(doc(db,"rooms",roomId));lobbyGameMode=r.data()?.gameMode==="invasion"?"invasion":"default";}catch(e){console.warn("[mode]",e)}
 roomIdEl.insertAdjacentText("afterend"," / "+lobbyGameMode.toUpperCase());
 if(lobbyGameMode==="invasion"&&isSolo){const opt=cpuStyleInputs.find(i=>i.value==="infiltration");if(opt)opt.checked=true;updateCpuStylePanel(false);}
 
@@ -287,19 +249,12 @@ function renderFieldPick(current) {
 async function setDesiredField(f) {
   const v = normalizeFieldId(f, { fallback: "" });
   if (!v) return;
-  selectedFieldId = v;
-
+  if(lobbyClosed||readyBusy||auth.currentUser?.uid!==authUid)return;
   try {
-    await setDoc(
-      myRef,
-      { desiredField: v, updatedAt: serverTimestamp() },
-      { merge: true },
-    );
-  } catch (e) {
-    console.warn("[fieldPick] set failed", e);
-  }
-
-  renderFieldPick(v);
+    await roomService.changeSeat({code:roomId,playerId,uid:authUid,field:v});
+    selectedFieldId=v;
+    renderFieldPick(v);
+  } catch(e) {readyNote.textContent=e.message;}
 }
 
 function wireFieldPickButtons() {
@@ -332,7 +287,7 @@ wireFieldPickButtons();
 // Match intro (between lobby -> game)
 // =====================
 function goToMatchIntro() {
-  const url = new URL("./match_intro.html?v=20260727_room_field_fix1", location.href);
+  const url = new URL("./match_intro.html?v=20261222_v140", location.href);
   url.searchParams.set("room", roomId);
   url.searchParams.set("player", playerId);
   url.searchParams.set("gameMode",lobbyGameMode);
@@ -342,9 +297,6 @@ function goToMatchIntro() {
   if (isSolo) {
     url.searchParams.set("solo", "1");
     url.searchParams.set("mode", "solo");
-    url.searchParams.set("next", "game.html?v=20260727_evolve_inline_btn_off1&solo=1");
-  } else {
-    url.searchParams.set("next", "game.html?v=20260727_evolve_inline_btn_off1");
   }
 
   location.href = url.toString();
@@ -395,13 +347,19 @@ async function ensureCpuPlayerDocFromPublicDeck() {
     updatedAt:serverTimestamp(),
   };
   // Replace the entire deck map; setDoc merge:true would retain stale card IDs.
-  await updateDoc(cpuRef,patch);
+  await runTransaction(db,async tx=>{
+    const [room,match,cpu,player]=await Promise.all([tx.get(roomRef),tx.get(matchRef),tx.get(cpuRef),tx.get(myRef)]);
+    if(match.exists()||player.data()?.ready)return;
+    if(!room.exists()||room.data().status==='closed'||player.data()?.uid!==authUid||
+        !cpu.exists()||!(room.data().solo===true||room.data().mode==='solo'))throw Error('CPU対戦を確認できません。');
+    tx.update(cpuRef,patch);
+  });
   console.info("[cpu deck] prepared",{source:chosen.source,cards:inspectCpuDeck(chosen.deck).total});
   return chosen;
 }
 
 async function bootCpuIfEnabled() {
-  if(!isSolo || !aiToggle?.checked) return;
+  if(!isSolo || !aiToggle?.checked || lobbyClosed) return;
   if(cpuBooted) return;
   if(cpuBootPromise) return cpuBootPromise;
   cpuBootPromise=ensureCpuPlayerDocFromPublicDeck().then(result=>{
@@ -753,6 +711,7 @@ async function ensureMyPlayerDoc() {
  const session=await roomService.enter({code:roomId,uid:authUid,playerId,mode:'join',field:myDesiredField(),profile:{name:autoName(playerId),deck:loadLocalDeckFallback(),exSupport:loadLocalExFallback(),desiredField:myDesiredField()}});
  if(session.player!==playerId){const next=new URL(location.href);next.searchParams.set('player',session.player);location.replace(next.href);throw Error('参加情報を復元しています。');}
  rememberMatch({...session,uid:authUid});
+ if(session.started)goToMatchIntro();
 }
 
 await ensureMyPlayerDoc().catch(error => { showLobbyFailure("ルームへの入室", error); throw error; });
@@ -767,35 +726,23 @@ onSnapshot(myRef, (snap) => {
     return;
   }
   const me = snap.data() || {};
-  if (isSolo && aiToggle?.checked) {
-    statusEl.textContent = me.ready
-      ? "✅ 準備OK！CPU戦を開始します…"
-      : "AI対戦：準備完了を押すと開始します";
-  }
-
-  if (!snap.exists()) {
-    statusEl.textContent = "プレイヤー情報が見つからない（joinから入り直して）";
-    readyBtn.disabled = true;
-    return;
-  }
-  
-  /// ソロ＆AI ONならCPUを用意（公開デッキから取得）
-if (isSolo && aiToggle?.checked) {
+  if(lobbyClosed)return;
+  if (isSolo && aiToggle?.checked && !me.ready) {
     void bootCpuIfEnabled().catch(error=>
       console.warn("[cpu deck] waiting for a valid deck",error));
-}
-
+  }
+  for(const button of fieldPickEl?.querySelectorAll('button[data-field]')||[])button.disabled=!!me.ready;
   renderFieldPick(me.desiredField || "");
 
-  readyBtn.disabled = false;
+  readyBtn.disabled = readyBusy || lobbyClosed;
   readyBtn.textContent = me.ready ? "準備解除" : "準備完了";
   updateCpuStylePanel(!!me.ready);
   readyNote.textContent = me.ready
     ? "✅ 準備OK（解除もできます）"
     : "⏳ 準備中";
-  statusEl.textContent = me.ready
-    ? "準備OK！相手の準備を待っています…"
-    : "相手の入室を待っています…";
+  statusEl.textContent = isSolo
+    ? (me.ready ? "CPU戦を開始します…" : "準備完了を押すとCPU戦が始まります。")
+    : (me.ready ? "相手の準備を待っています…" : "準備ができたら「準備完了」を押してください。");
 
   try {
     renderMyDeck(me.deck, me.exSupport || null);
@@ -827,7 +774,7 @@ onSnapshot(playersRef, async (snap) => {
 
   snap.forEach((d) => {
     const p = d.data();
-    players.push({ id: d.id, ...p });
+    players.push({ ...p, id: d.id });
 
     const li = document.createElement("li");
     li.textContent = `${isSolo && (d.id === CPU_ID || p.isCpu) ? "CPU（デッキ：？？？）" : p.name} ${p.ready ? "✅ 準備OK" : "⏳ 準備中"}`;
@@ -893,7 +840,7 @@ onSnapshot(playersRef, async (snap) => {
       if(!roomSnap.exists()||roomData.status==='closed')throw Error('ルームは終了しています。');
 
       const ids = [...(roomData.memberIds||players.map(p=>p.id))].sort();
-      if(ids.length!==2)throw Error('対戦者2人の参加を確認しています。');
+      if(ids.length!==2||new Set(ids).size!==2||!ids.includes(playerId)||ids.includes(CPU_ID)!==isSolo)throw Error('対戦者2人の参加を確認しています。');
       const seatA = ids[0];
       const seatB = ids[1];
 
@@ -906,6 +853,16 @@ onSnapshot(playersRef, async (snap) => {
       const aData = aSnap.exists() ? aSnap.data() || {} : {};
       const bData = bSnap.exists() ? bSnap.data() || {} : {};
       if(!aSnap.exists()||!bSnap.exists()||!aData.ready||!bData.ready)throw Error('両者の準備完了を待っています。');
+
+      if(auth.currentUser?.uid!==authUid||(seatA===playerId?aData:bData).uid!==authUid)
+        throw Error('アカウントを確認してください。');
+      for(const [id,player] of [[seatA,aData],[seatB,bData]]){
+        if(id===CPU_ID)continue;
+        if(!player.uid||(roomData.memberOwners&&roomData.memberOwners[id]!==player.uid))
+          throw Error('参加者を確認できません。');
+        if(!validDeckMap(player.deck))throw Error('両者のデッキを30枚にしてください。');
+      }
+      if(!isSolo&&aData.uid===bData.uid)throw Error('異なるアカウントで参加してください。');
 
       // A failed CPU-deck bootstrap must never silently create an empty match.
       if (isSolo) {
@@ -958,38 +915,25 @@ onSnapshot(playersRef, async (snap) => {
 
 // 準備トグル
 readyBtn.onclick = async () => {
-  ensureAudio();
-  beep(880, 60, 0.04);
-
-  const roomNow=await getDoc(doc(db,'rooms',roomId));
-  if(!roomNow.exists()||roomNow.data()?.status==='closed'){readyNote.textContent='ルームが終了しています。対戦準備へ戻ってください。';readyBtn.disabled=true;return;}
-  const me = await getDoc(myRef);
-  if (!me.exists()||me.data()?.uid!==authUid) return;
-
-  // READY is the barrier: the CPU deck must be fully written and playable.
-  // Merely saving cpuStyle on a bare "cpu" document is not sufficient.
-  if (isSolo && !me.data()?.ready) {
-    try {
+  if(readyBusy||lobbyClosed)return;
+  readyBusy=true;readyBtn.disabled=true;
+  try{
+    if(auth.currentUser?.uid!==authUid)throw Error('アカウントを確認してください。');
+    if(!navigator.onLine)throw Error('接続を確認してください。');
+    ensureAudio();beep(880,60,0.04);
+    const me=await getDoc(myRef);
+    if(!me.exists()||me.data()?.uid!==authUid)throw Error('入室情報を確認してください。');
+    const ready=!me.data().ready;
+    if(ready&&!validDeckMap(me.data().deck))throw Error('デッキを30枚に調整して対戦準備から入り直してください。');
+    if(isSolo&&ready){
       await bootCpuIfEnabled();
       const prepared=await getDoc(cpuRef);
-      const deckReport=inspectCpuDeck(prepared.exists()?prepared.data()?.deck:null,{defs:cardDefs});
-      if(!deckReport.ok) throw new Error("CPUデッキ未準備: "+deckReport.reason);
-      await setDoc(cpuRef,{
-        cpuStyle:selectedCpuStyle(),
-        updatedAt:serverTimestamp(),
-      },{merge:true});
-    } catch (error) {
-      console.warn("[cpu ready] refused invalid deck",error);
-      if (readyNote) readyNote.textContent="CPUデッキを準備できません："+(error?.message||error);
-      return;
+      const report=inspectCpuDeck(prepared.exists()?prepared.data()?.deck:null,{defs:cardDefs});
+      if(!report.ok)throw Error('CPUデッキ未準備：'+report.reason);
     }
-  }
-
-  await setDoc(
-    myRef,
-    { ready: !me.data().ready, updatedAt: serverTimestamp() },
-    { merge: true },
-  );
+    await roomService.changeSeat({code:roomId,playerId,uid:authUid,ready,cpuStyle:isSolo?selectedCpuStyle():null});
+  }catch(error){readyNote.textContent=error?.message||'準備状態を変更できませんでした。';}
+  finally{readyBusy=false;readyBtn.disabled=lobbyClosed;}
 };
 
 // =====================
@@ -1128,11 +1072,12 @@ if (pingResetBtn) pingResetBtn.onclick = resetPong;
 const leaveLobby=document.getElementById('leaveLobby');
 leaveLobby?.addEventListener('click',async()=>{
  leaveLobby.disabled=true;
- try{await roomService.leave({code:roomId,playerId,uid:authUid});forgetMatch(authUid);location.assign('./play.html');}
+ try{await roomService.leave({code:roomId,playerId,uid:authUid});forgetMatch(authUid,undefined,roomId);location.assign('./play.html');}
  catch(error){readyNote.textContent=error?.message||'退出できませんでした。';leaveLobby.disabled=false;}
 });
 onSnapshot(doc(db,'rooms',roomId),snap=>{
- if(snap.exists()&&snap.data()?.status==='closed'){
-  readyBtn.disabled=true;statusEl.textContent='ホストが退出しました。対戦準備から新しいルームへ入り直してください。';forgetMatch(authUid);
+ if((!snap.exists()&&!snap.metadata?.fromCache)||snap.data()?.status==='closed'){
+  lobbyClosed=true;
+  readyBtn.disabled=true;statusEl.textContent='ホストが退出しました。対戦準備から新しいルームへ入り直してください。';forgetMatch(authUid,undefined,roomId);
  }
 });

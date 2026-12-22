@@ -1,6 +1,6 @@
-import {normalizeGameMode,fenceBlocks,fenceEdges,goalDistance,validateFence,scoreInvasion,invasionWinner} from "./invasion_rules.js?v=1";
-import {createBattleConnection} from "./battle_connection.js?v=20261116_v122";
-import {rememberMatch} from "./room_session.js?v=20261126_invasion1";
+import {normalizeGameMode,fenceBlocks,fenceEdges,goalDistances,fenceAtViewCell,damageTarget,validateFence,scoreInvasion,invasionWinner} from "./invasion_rules.js?v=2";
+import {createBattleConnection} from "./battle_connection.js?v=20261222_v140";
+import {rememberMatch,validPlayerId,validRoomCode} from "./room_session.js?v=20261222_v140";
 import { mergeBattleCardDefinitions } from "./battle_card_catalog.js?v=20261114_flow1";
 import {isBattleCommandEvent} from "./battle_input.js?v=20261113_target_fix1";
 import { getCachedCardCollection } from "./card_catalog_cache.js?v=20261021_readfix1";
@@ -23,7 +23,7 @@ import {
   recordMatchResult,
   YOU_CARD_ID,
   normalizeYouCard,
-} from "./user_store.js?v=20261116_v122";
+} from "./user_store.js?v=20261222_v140";
 
 import { createCpuDriver } from "./cpu_driver.js?v=20261020_cpu_deck_fix1";
 import { inspectCpuDeck, expandCpuDeck, needsCpuOpeningRepair } from "./cpu_deck_guard.js?v=20261020_cpu_deck_fix3";
@@ -170,7 +170,7 @@ const db = getFirestore(app);
 
 const authUser = await ensureSignedIn();
 const authUid = authUser?.uid || "";
-console.log("[game] auth ok", authUid);
+
 // =====================
 // DOM
 // =====================
@@ -370,10 +370,10 @@ const params = new URLSearchParams(location.search);
 const roomId = params.get("room");
 const playerId = params.get("player");
 let isSoloMode = params.get("solo") === "1" || params.get("mode") === "solo";
-const fieldIdFromUrl = normalizeFieldId(params.get("field") || "grass");
+let fieldIdFromUrl = normalizeFieldId(params.get("field") || "grass");
 console.log("[field param]", params.get("field"), "=>", fieldIdFromUrl);
 
-if (!roomId || !playerId) {
+if (!validRoomCode(roomId) || !validPlayerId(playerId)) {
   alert("URLに room / player がありません。デッキ画面から入り直してください。");
   throw new Error("missing room/player");
 }
@@ -381,13 +381,16 @@ if (!roomId || !playerId) {
 const matchRef = doc(db, "rooms", roomId, "game", "match");
 const stateRef = doc(db, "rooms", roomId, "game", "state");
 const playerRef = (pid) => doc(db, "rooms", roomId, "players", pid);
-const battleConnection=createBattleConnection({identity:()=>auth.currentUser?.uid===authUid,refresh:async()=>{
- const snapshot=await getDocFromServer(stateRef);
- if(snapshot.exists())render(snapshot.data());
- return snapshot;
-}});
-rememberMatch({room:roomId,player:playerId,field:fieldIdFromUrl,solo:isSoloMode,started:true,uid:authUid});
-
+let listening=false,boardReady=false,initialMatch=null;
+const battleConnection=createBattleConnection({
+ identity:()=>auth.currentUser?.uid===authUid,
+ refresh:async()=>{
+   if(!boardReady)throw Error('初期同期中');
+   if(!listening)watchBattle();
+   return getDocFromServer(stateRef);
+ },
+ onFresh:snap=>{if(boardReady)void applyConfirmedBoard(snap);}
+});
 
 // =====================
 // Load card defs
@@ -820,12 +823,17 @@ async function resolveSeat() {
   const member=await getDoc(playerRef(playerId));
   if(!member.exists()||member.data()?.uid!==authUid)throw Error('この対戦の参加者を確認できません。元の端末・アカウントで再開してください。');
   const m = ms.data();
+  const mySide=m.seatA===playerId?'A':m.seatB===playerId?'B':null;
+  if(!mySide||m.seatA===m.seatB||(m.participantUids?.[mySide]&&m.participantUids[mySide]!==authUid))
+    throw Error('対戦開始時の参加者と一致しません。');
+  initialMatch=m;
+  fieldIdFromUrl=normalizeFieldId(m.field||fieldIdFromUrl);
   gameMode=normalizeGameMode(m.gameMode);
   configureBoard(gameMode);
   document.body.dataset.gameMode=gameMode;
   rememberMatch({room:roomId,player:playerId,field:fieldIdFromUrl,solo:m.seatA==='cpu'||m.seatB==='cpu',started:true,uid:authUid,gameMode});
   // Match metadata is authoritative. Intermediate transitions may lose URL flags.
-  if (m.seatA === "cpu" || m.seatB === "cpu") isSoloMode = true;
+  isSoloMode = m.seatA === "cpu" || m.seatB === "cpu";
   if (isSoloMode && ["aggressive","balanced","defensive","infiltration"].includes(m.cpuStyle)) {
     cpuTacticalStyle = m.cpuStyle;
   }
@@ -1199,8 +1207,8 @@ async function ensureStateInitialized() {
     const pB = await tx.get(playerRef(seatBPlayerId));
     if (!pA.exists() || !pB.exists()) throw new Error("players missing");
 
-    let deckA_simple = pA.data().deck || {};
-    let deckB_simple = pB.data().deck || {};
+    let deckA_simple = initialMatch.decks?.A ?? pA.data().deck ?? {};
+    let deckB_simple = initialMatch.decks?.B ?? pB.data().deck ?? {};
 
     // Last safety net if a legacy lobby saved an empty/invalid CPU deck.
     // Use the human player's validated deck rather than start with zero cards.
@@ -1219,8 +1227,8 @@ async function ensureStateInitialized() {
       }
     }
 
-    const exA = pA.data().exCardId || null;
-    const exB = pB.data().exCardId || null;
+    const exA = (initialMatch.exSupport?.A ?? pA.data().exSupport ?? pA.data().exCardId) || null;
+    const exB = (initialMatch.exSupport?.B ?? pB.data().exSupport ?? pB.data().exCardId) || null;
 
     function buildDeck(simple) {
       const arr = [];
@@ -6487,6 +6495,7 @@ async function endTurnForSeat(actorSeat) {
 }
 
 async function endTurn() {
+  if(!canControl(currentState))return false;
   return endTurnForSeat(seat);
 }
 
@@ -6644,6 +6653,7 @@ async function executeAttack(attackerId, actionIndex, targetId) {
 }
 
 async function finishCpuTurn() {
+  if(!battleConnection.canAct())return false;
   const actor = cpuSeat || (seat === "A" ? "B" : "A");
   return endTurnForSeat(actor);
 }
@@ -7248,6 +7258,7 @@ async function executeCpuAttack(actorSeat, attackerId, actionIndex, targetId) {
 }
 
 async function execCpuPlan(plan) {
+  if(!battleConnection.canAct())return false;
   const actor = cpuSeat || (seat === "A" ? "B" : "A");
   if (!plan || plan.type === "end") return false;
   if (plan.type === "summon") return executeCpuSummon(actor, plan);
@@ -7291,55 +7302,107 @@ exBtnEl && exBtnEl.addEventListener("click", () => execEx());
 
 // =====================
 // UI install (split step-1)
-const fencePanel=document.getElementById("invasionTools"),fenceStatus=document.getElementById("invasionFenceStatus");
+const fencePanel=document.getElementById('invasionTools');
+const fenceStatus=document.getElementById('invasionFenceStatus');
+const toolButtons=fencePanel?.querySelectorAll('[data-fence-tool]')||[];
+const fenceTips={
+  h:'横柵を置く2×2マスの左上を選択。もう一度押すと解除。',
+  v:'縦柵を置く2×2マスの左上を選択。もう一度押すと解除。',
+  damage:'味方に隣接する柵を選択。1マナで10ダメージ。'
+};
 function fenceMessage(text){if(fenceStatus)fenceStatus.textContent=text;}
-if(gameMode==="invasion"&&fencePanel){
- fencePanel.hidden=false;
- for(const button of fencePanel.querySelectorAll("[data-fence-tool]"))button.addEventListener("click",()=>{
-  fenceTool=fenceTool===button.dataset.fenceTool?"":button.dataset.fenceTool;
-  fenceMessage(fenceTool==="h"?"横柵：画面上の左上マスを選択":fenceTool==="v"?"縦柵：画面上の左上マスを選択":fenceTool==="damage"?"破壊：柵に接するマスを選択（隣接する自軍1体・1マナ）":"柵操作を解除");
-  render(currentState);
- });
+if(gameMode==='invasion'&&fencePanel){
+  fencePanel.hidden=false;
+  for(const button of toolButtons)button.addEventListener('click',()=>{
+    if(fenceBusy||!canControl(currentState))return;
+    const next=fenceTool===button.dataset.fenceTool?'':button.dataset.fenceTool;
+    clearCommandSelectionUI();
+    fenceTool=next;
+    fenceMessage(fenceTips[next]||'柵操作を解除しました。');
+    render(currentState);
+  });
+  // Units have their own tap actions. In fence mode an occupied square must
+  // use the very same model coordinates as an empty square, including seat B.
+  boardEl.addEventListener('click',event=>{
+    const cell=event.target.closest('.cell');
+    if(!fenceTool||!cell)return;
+    event.preventDefault();event.stopImmediatePropagation();
+    onCellClickView(Number(cell.dataset.x),Number(cell.dataset.y));
+  },true);
 }
 async function handleFenceCell(x,y){
- if(fenceBusy||!canControl(currentState))return;
- const tool=fenceTool; fenceBusy=true;
- try{
-  const result=await runTransaction(db,async tx=>{
-   const snap=await tx.get(stateRef);if(!snap.exists())return "対戦がありません";
-   const s=snap.data();if(s.gameMode!=="invasion"||!canControl(s))return "自分のターンに操作してください";
-   const fs=Array.isArray(s.fences)?s.fences:[];
-   const mana=normalizeMana(s.mana);
-   if(tool==="damage"){
-    const f=fs.find(w=>w.hp>0&&fenceEdges(w).some(edge=>edge.some(p=>p.x===x&&p.y===y)));
-    if(!f)return "柵に接するマスを選んでください";
-    const near=(s.units||[]).some(u=>u.owner===seat&&isAlive(u)&&fenceEdges(f).some(edge=>edge.some(p=>p.x===u.x&&p.y===u.y)));
-    if(!near||mana[seat].cur<1)return "隣接する自軍と1マナが必要";
-    s.mana=spendManaMut(s.mana,seat,1);f.hp-=10;s.fences=fs.filter(w=>w.hp>0);
-    logPush(s,"["+seat+"] 柵に10ダメージ");
-   }else{
-    const f={id:uid(),owner:seat,x,y:seat==="B"?y-1:y,orientation:tool,hp:20};
-    const error=validateFence(s,seat,f);if(error)return error;
-    if(mana[seat].cur<2)return "設置には2マナが必要";
-    s.mana=spendManaMut(s.mana,seat,2);s.fences=[...fs,f];s.fencePlacedTurn={...s.fencePlacedTurn,[seat]:s.turnSeq};logPush(s,"["+seat+"] 柵を設置");
-   }
-   tx.set(stateRef,s,{merge:true});return "";
-  });
-  fenceMessage(result||"柵操作完了");if(!result)fenceTool="";
- }catch(error){fenceMessage(error?.message||"柵操作失敗");}finally{fenceBusy=false;if(currentState)render(currentState);}
+  if(fenceBusy||!canControl(currentState)||!fenceTool)return;
+  const tool=fenceTool, turn=currentState.turnSeq;
+  fenceBusy=true;
+  renderFences(currentState);
+  try{
+    const result=await runTransaction(db,async tx=>{
+      const snap=await tx.get(stateRef);
+      if(!snap.exists())return '対戦がありません。';
+      const s=snap.data();
+      if(s.gameMode!=='invasion'||s.turnSeq!==turn||!canControl(s))return '自分のターンに操作してください。';
+      const fs=s.fences||[], mana=normalizeMana(s.mana);
+      if(tool==='damage'){
+        const {fence,error}=damageTarget(s,seat,x,y);
+        if(error)return error;
+        if(mana[seat].cur<1)return '破壊には1マナが必要です。';
+        s.mana=spendManaMut(s.mana,seat,1);
+        fence.hp-=10;
+        s.fences=fs.filter(w=>w.hp>0);
+        logPush(s,'['+seat+'] 柵に10ダメージ');
+      }else{
+        const f={id:uid(),...fenceAtViewCell(x,y,seat,tool)};
+        const error=validateFence(s,seat,f);
+        if(error)return error;
+        if(mana[seat].cur<2)return '設置には2マナが必要です。';
+        s.mana=spendManaMut(s.mana,seat,2);
+        s.fences=[...fs,f];
+        s.fencePlacedTurn={...s.fencePlacedTurn,[seat]:turn};
+        logPush(s,'['+seat+'] 柵を設置');
+      }
+      tx.set(stateRef,s,{merge:true});
+      return '';
+    });
+    if(currentState.turnSeq===turn){
+      fenceMessage(result||(tool==='damage'?'柵に10ダメージ。':'柵を設置しました。耐久力は20です。'));
+      if(!result)fenceTool='';
+    }
+  }catch{fenceMessage('柵を操作できませんでした。盤面を確認してください。');}
+  finally{fenceBusy=false;if(currentState)renderFences(currentState);}
 }
 function renderFences(st){
- if(gameMode!=="invasion"||!boardEl)return;
- for(const el of boardEl.querySelectorAll(".invasionFence"))el.remove();
- for(const f of st?.fences||[]){if(f.hp<=0)continue;for(const edge of fenceEdges(f)){
-  const [a,b]=edge.map(p=>toViewXY(p.x,p.y));
-  const origin=a.x===b.x?(a.y<b.y?a:b):(a.x<b.x?a:b);
-  const cell=boardEl.querySelector('.cell[data-x="'+origin.x+'"][data-y="'+origin.y+'"]');if(!cell)continue;
-  const el=document.createElement("span");el.className="invasionFence "+(a.x===b.x?"fenceH":"fenceV");el.dataset.owner=f.owner;el.textContent=String(f.hp);el.title="柵 HP "+f.hp;cell.append(el);
- }}
- const count=seat0=>(st?.fences||[]).filter(f=>f.owner===seat0&&f.hp>0).length;
- const info=document.getElementById("invasionFenceCount");if(info)info.textContent="柵 A "+count("A")+"/3 · B "+count("B")+"/3";
- if(fencePanel)for(const b of fencePanel.querySelectorAll("[data-fence-tool]")){b.disabled=!canControl(st)||fenceBusy;b.setAttribute("aria-pressed",String(fenceTool===b.dataset.fenceTool));}
+  if(gameMode!=='invasion'||!boardEl||!st)return;
+  for(const el of boardEl.querySelectorAll('.invasionFence'))el.remove();
+  boardEl.dataset.fenceTool=fenceTool;
+  for(const f of st.fences||[]){
+    if(f.hp<=0)continue;
+    for(const edge of fenceEdges(f)){
+      const [a,b]=edge.map(p=>toViewXY(p.x,p.y));
+      const origin=a.x===b.x?(a.y<b.y?a:b):(a.x<b.x?a:b);
+      const cell=boardEl.querySelector('.cell[data-x="'+origin.x+'"][data-y="'+origin.y+'"]');
+      if(!cell)continue;
+      const el=document.createElement('span');
+      el.className='invasionFence '+(a.x===b.x?'fenceH':'fenceV');
+      el.dataset.owner=f.owner;el.dataset.hp=String(f.hp);
+      el.title='柵 HP '+f.hp;cell.append(el);
+    }
+  }
+  const count=side=>(st.fences||[]).filter(f=>f.owner===side&&f.hp>0).length;
+  const info=document.getElementById('invasionFenceCount');
+  if(info)info.textContent='侵入 '+(st.infil?.[seat]||0)+' 対 '+(st.infil?.[opponentSeat]||0)+'　自分の柵 '+count(seat)+'/3';
+  for(const b of toolButtons){
+    const build=b.dataset.fenceTool!=='damage';
+    const limited=build?(count(seat)>=3||st.fencePlacedTurn?.[seat]===st.turnSeq):!st.fences?.length;
+    b.disabled=!canControl(st)||fenceBusy||limited||normalizeMana(st.mana)[seat].cur<(build?2:1);
+    b.setAttribute('aria-pressed',String(fenceTool===b.dataset.fenceTool));
+  }
+}
+const cpuDistances=new WeakMap();
+function cpuGoalProgress(state,unit,to){
+  if(gameMode!=='invasion')return cpuSeat==='B'?to.y-unit.y:unit.y-to.y;
+  if(!cpuDistances.has(state))cpuDistances.set(state,goalDistances(state.fences,cpuSeat));
+  const distance=cpuDistances.get(state);
+  return distance(unit)-distance(to);
 }
 // =====================
 const ui = createGameUI({
@@ -7571,6 +7634,8 @@ render = (st) => {
     if (t === seat) flashTurnBanner();
     lastSeenTurn = t;
     lastSeenTurnSeq = st.turnSeq;
+    fenceTool='';
+    fenceMessage('通常移動で敵の最奥列へ。累計3体で勝利。');
     // Reset queued actions on both turn start and turn end to prevent accidental moves.
     mode = null;
     selectedUnitId = null;
@@ -7626,11 +7691,16 @@ async function recordCurrentPlayerMatchHistory(st, winnerSeat) {
 // =====================
 // Snapshot
 // =====================
-onSnapshot(
-  stateRef,
-  {includeMetadataChanges:true},
-  async (snap) => {
-    battleConnection.observe(snap);
+function watchBattle(){
+  if(listening)return;
+  listening=true;
+  onSnapshot(stateRef,{includeMetadataChanges:true},snap=>battleConnection.observe(snap),err=>{
+    listening=false;
+    battleConnection.fail(err);
+    console.error('[onSnapshot] error',err);
+  });
+}
+async function applyConfirmedBoard(snap){
     if(!snap.exists())return;
     const st = snap.data() || {};
 
@@ -7773,17 +7843,13 @@ onSnapshot(
             listLegalSummons: listCpuLegalSummons,
             listLegalEvolves: listCpuLegalEvolves,
             listLegalSupports: listCpuLegalSupports,
-            goalProgress: (_state, unit, to) => gameMode==="invasion" ? goalDistance(_state.fences,unit,cpuSeat)-goalDistance(_state.fences,to,cpuSeat) : cpuSeat === "B" ? to.y - unit.y : unit.y - to.y,
+            goalProgress: cpuGoalProgress,
           },
         });
       }
     } catch (e) {
       console.warn("[cpuDriver.tick] failed", e);
     }
-  },
-  (err) => {
-    battleConnection.fail(err);
-    console.error("[onSnapshot] error", err);
-    if (logEl) logEl.textContent = String(err?.message ?? err);
-  },
-);
+}
+boardReady=true;
+watchBattle();

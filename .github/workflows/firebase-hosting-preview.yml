@@ -4,13 +4,14 @@ on:
   push:
     branches:
       - deploy/live
+      - release/v1.4.0-rc1
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: firebase-hosting-preview
+  group: firebase-hosting-preview-${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -62,15 +63,27 @@ jobs:
           node --check public/support_core.js
           node tools/support_spatial_regression_20261019.mjs
 
+      - name: Check candidate gameplay, entry and result handling
+        run: |
+          node --check public/room_session.js
+          node --check public/battle_connection.js
+          node --check public/match_intro.js
+          node --check public/victory_screen.js
+          node tools/v122_readiness_regression.mjs
+          node tools/home_result_regression_20261114.mjs
+          node tools/match_screen_regression_20261114.mjs
+          node tools/user_economy_regression_20261026.mjs
+          node --test tests/*.test.mjs
+
       - name: Publish isolated preview channel
         id: hosting
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_TCG_0BATO }}
-          channelId: preview
+          channelId: ${{ github.ref_name == 'release/v1.4.0-rc1' && 'rc-v140' || 'preview' }}
           projectId: tcg-0bato
-          expires: 30d
+          expires: ${{ github.ref_name == 'release/v1.4.0-rc1' && '7d' || '30d' }}
 
       - name: Show preview link
         if: success()
@@ -78,6 +91,5 @@ jobs:
           PREVIEW_URLS: ${{ steps.hosting.outputs.urls }}
         run: |
           echo "### 0バト プレビュー" >> "$GITHUB_STEP_SUMMARY"
-          echo "Firebase preview channel: **preview**" >> "$GITHUB_STEP_SUMMARY"
           echo "Preview URLs: $PREVIEW_URLS" >> "$GITHUB_STEP_SUMMARY"
           echo "If empty, open the Firebase Hosting preview deployment link in the Publish isolated preview channel step." >> "$GITHUB_STEP_SUMMARY"

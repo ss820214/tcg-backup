@@ -11,7 +11,7 @@ let matchFieldId = ""; // gameへ渡す最終フィールド
 
 const roomId   = params.get("room")   || "";
 const playerId = params.get("player") || "";
-const nextPage = params.get("next")   || "game.html";
+const nextPage = "./game.html";
 const forceSkip = params.get("force") === "1";
 const isSolo = params.get("solo") === "1";
 
@@ -114,6 +114,7 @@ function setHint(txt) {
 
 function goGame() {
   const url = new URL(nextPage, location.href);
+  if (isSolo) url.searchParams.set("solo","1");
   url.searchParams.set("room", roomId);
   url.searchParams.set("player", playerId);
 

@@ -1,4 +1,4 @@
-import {validateStoredMatchResult} from "./match_result_validation.js?v=20261116_v122";
+import {validateStoredMatchResult} from "./match_result_validation.js?v=20261222_v140";
 // public/user_store.js
 // v20260726_post1
 // Shared user profile, owned-card, gem, and match-history helpers.
@@ -1381,8 +1381,10 @@ export async function recordMatchResult({
       ...youProfilePatch(actualUid, profileSnap.exists() ? (profileSnap.data() || {}) : {}),
       gems: increment(reward),
       pity: increment(pityReward),
-      "stats.matches": increment(1),
-      [normalized === "win" ? "stats.wins" : "stats.losses"]: increment(1),
+      stats: {
+        matches: increment(1),
+        [normalized === "win" ? "wins" : "losses"]: increment(1),
+      },
       updatedAt: serverTimestamp(),
     }, { merge: true });
     return { uid: actualUid, alreadyRecorded: false, reward, pityReward };

@@ -23,8 +23,16 @@ async function read() {
 }
 async function main(){
  const {rows,digest}=await read();
- const ids=['normal_arm','rare_arm','itou1','nabe_tate','kenkyuui','mamoru_kun','wind1','sennpuuki'];
- const cards=await db.getAll(...ids.map(id=>db.collection("cards").doc(id)));
- console.log('STARTER_UNITS',JSON.stringify(cards.map((d,i)=>[ids[i], d.exists && !d.get('hidden') && (!d.get('id') || d.get('id')===d.id)])));
+ const expected='01ae2be128d6fd7dfe43ed3c25a139f62b4fd654917ba8eb396493f6052cce77';
+ if(rows.length!==12 || digest!==expected || rows.some(r=>r.get('publicationSlot'))) throw Error('catalogue changed');
+ const batch=db.batch();
+ for (const r of rows) batch.update(r.ref,{visibility:'private'}, {lastUpdateTime:r.updateTime});
+ await batch.commit();
+ const after=await db.getAll(...rows.map(r=>r.ref));
+ const privateCount=after.filter(r=>r.get('visibility')==='private' &&
+   r.get('ownerUid')===rows.find(x=>x.id===r.id).get('ownerUid') && !!r.get('deck')).length;
+ console.log('WITHDRAWN', privateCount);
+ await read();
+ if(privateCount!==rows.length) throw Error('verification failed');
 }
 main().then(()=>process.exit(0)).catch(e=>{console.error('maintenance failure',Number(e.code)||'setup');process.exit(1)});

@@ -1,4 +1,4 @@
-name: Check public deck catalogue before December reset
+name: Withdraw previously counted public decks
 on:
   push:
     branches: [maintenance/deck-reset-20261224]
@@ -23,7 +23,7 @@ jobs:
           cd "$RUNNER_TEMP/catalogue"
           npm install --no-audit --no-fund --ignore-scripts firebase-admin@13.5.0
           cp "$GITHUB_WORKSPACE/public/deck_publication.js" "$GITHUB_WORKSPACE/tools/catalogue-once.cjs" .
-      - name: Read public deck and starter counts
+      - name: Withdraw only the matched December snapshot
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_TCG_0BATO }}
         run: node "$RUNNER_TEMP/catalogue/catalogue-once.cjs"

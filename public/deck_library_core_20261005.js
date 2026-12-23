@@ -1,3 +1,5 @@
+import { writeDeck } from "./deck_write.js";
+import { catalogue, deckRecord } from "./deck_publication.js";
 // public/deck_library.js
 // v20260822_deck_meta1
 // - UIを「保存（クラウド）」として整理（新規/更新が迷わない）
@@ -13,10 +15,7 @@ import {
   limit,
   getDocs,
   getDoc,
-  addDoc,
-  setDoc,
   doc,
-  deleteDoc,
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
 
@@ -904,7 +903,6 @@ export function initDeckLibrary(opts) {
     const admin = isAdminUser();
 
     return {
-      type: "deck",
       docType: "deck",
       title: title || "無題デッキ",
       deck: safeJsonClone(deck || {}),
@@ -950,13 +948,7 @@ async function countMyDecks() {
   const seen = new Map();
   docs.forEach((d) => seen.set(d.id, { id: d.id, data: d.data() || {} }));
   const items = Array.from(seen.values());
-  const realDeckItems = items.filter((it) => isDeckLibraryDoc(it.data));
-  const total = realDeckItems.length;
-  const publicCount = realDeckItems.filter(
-    (it) => String(it.data.visibility || "") === "public",
-  ).length;
-
-  return { total, publicCount, items: realDeckItems };
+  return { total: items.filter(it => deckRecord(it.data)).length };
 }
 
   tabMy?.addEventListener("click", () => setTab("my"));
@@ -1030,18 +1022,7 @@ async function countMyDecks() {
           docs = await safeQueryDocs(q1, qFallback);
         }
       } else {
-        const q1 = query(
-          decksCol,
-          where("visibility", "==", "public"),
-          orderBy("updatedAt", "desc"),
-          limit(50),
-        );
-        const qFallback = query(
-          decksCol,
-          where("visibility", "==", "public"),
-          limit(50),
-        );
-        docs = await safeQueryDocs(q1, qFallback);
+        docs = await safeQueryDocs(query(decksCol, where("visibility", "==", "public")));
       }
     } catch (e) {
       console.error(e);
@@ -1050,9 +1031,9 @@ async function countMyDecks() {
       return;
     }
 
-    lastDocs = docs
-      .map((d) => ({ id: d.id, data: d.data() || {} }))
-      .filter((it) => isDeckLibraryDoc(it.data));
+    const rows = docs.map(d => ({ id:d.id, data:d.data() || {} }));
+    const source = mode === "all" ? catalogue(rows) : rows;
+    lastDocs = source.filter(it => isDeckLibraryDoc(it.data));
     renderList();
     updateOverwriteState();
   }
@@ -1190,7 +1171,7 @@ async function countMyDecks() {
           setNg("");
           if (!confirm(`削除しますか？\n${title}\nID:${it.id}`)) return;
           try {
-            await deleteDoc(doc(db, "decks", it.id));
+            await writeDeck(db, it.id, null);
             setOk("削除しました");
             if (getLS(LS_LAST_ID) === it.id) setLS(LS_LAST_ID, "");
             await refreshList();
@@ -1267,88 +1248,16 @@ async function uploadDeck({ overwrite }) {
   }
 
   const ownerName = String(getPlayerName?.() || "player").trim() || "player";
-  const admin = isAdminUser();
-
   try {
-    const decksCol = collection(db, "decks");
-
-    if (visibility === "public") {
-      const sameName = await getDocs(query(decksCol,where("title","==",title),where("visibility","==","public"),limit(50)));
-      const currentId = overwrite ? getLS(LS_LAST_ID) : "";
-      if (sameName.docs.some(d=>d.id!==currentId && d.data()?.visibility==="public")) {
-        setNg("同じ名前の公開デッキがあります。別のデッキ名にしてください。");
-        return;
-      }
-    }
-    const { total, publicCount } = await countMyDecks();
-
-    if (!overwrite && total >= 10) {
-      setNg("クラウド保存は最大10件までです。不要なデッキを削除してください。");
-      return;
-    }
-
-    // 公開数だけ一般ユーザーに制限
-    if (!admin) {
-      if (visibility === "public") {
-        const lastId = getLS(LS_LAST_ID);
-        const overwriteToPublic = overwrite && !!lastId;
-
-        if (!overwriteToPublic && publicCount >= 3) {
-          setNg("一般ユーザーが公開できるデッキは3件までです。公開中デッキを非公開化または削除してください。");
-          return;
-        }
-
-        if (overwriteToPublic && lastId) {
-          const currentRef = doc(db, "decks", lastId);
-          const currentSnap = await getDoc(currentRef);
-          const currentData = currentSnap.exists() ? currentSnap.data() || {} : {};
-          const wasPublic = String(currentData.visibility || "") === "public";
-
-          if (!wasPublic && publicCount >= 3) {
-            setNg("一般ユーザーが公開できるデッキは3件までです。公開中デッキを非公開化または削除してください。");
-            return;
-          }
-        }
-      }
-    }
-
-    if (overwrite) {
-      const lastId = getLS(LS_LAST_ID);
-      if (!lastId) {
-        setNg("上書き先がありません（先に「新規として保存」をしてください）");
-        updateOverwriteState();
-        return;
-      }
-      const ref = doc(db, "decks", lastId);
-      await setDoc(
-        ref,
-        deckDocPayload({
-          title,
-          deck,
-          exSupport,
-          desiredField,
-          visibility,
-          ownerName,
-          themeColor,
-        }),
-        { merge: true },
-      );
-      setOk(`更新しました：${title}\nID:${lastId}`);
-    } else {
-      const payload = deckDocPayload({
-        title,
-        deck,
-        exSupport,
-        desiredField,
-        visibility,
-        ownerName,
-        themeColor,
-      });
-      payload.createdAt = serverTimestamp();
-      const ref = await addDoc(decksCol, payload);
-      setLS(LS_LAST_ID, ref.id);
-      setOk(`新規保存しました：${title}\nID:${ref.id}`);
-    }
+    const lastId = overwrite ? getLS(LS_LAST_ID) : "";
+    if (overwrite && !lastId) throw new Error("上書き先がありません。");
+    if (!overwrite && (await countMyDecks()).total >= 10)
+      throw new Error("クラウド保存は最大10件までです。");
+    const payload = deckDocPayload({title,deck,exSupport,desiredField,visibility,ownerName,themeColor});
+    if (!overwrite) payload.createdAt = serverTimestamp();
+    const ref = await writeDeck(db, lastId, payload);
+    setLS(LS_LAST_ID, ref.id);
+    setOk(`保存しました：${title}\nID:${ref.id}`);
 
     updateOverwriteState();
     setTab("my");

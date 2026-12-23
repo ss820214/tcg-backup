@@ -91,6 +91,10 @@
       margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.09);
       display:grid;grid-template-columns:minmax(0,1.4fr) minmax(130px,.8fr) auto;gap:9px;align-items:end;
     }
+    .editBox[hidden]{display:none}
+    #publicQuota{font-size:12px;color:#b4daff;line-height:1.6;margin:0 0 12px;overflow-wrap:anywhere}
+    .editFeedback{grid-column:1/-1;color:#ffb7ae;font-size:13px;line-height:1.6}
+    .editFeedback:empty{display:none}
     .editBox label{display:grid;gap:5px;color:var(--muted);font-size:11px;font-weight:800}
     .editInput{width:100%;min-width:0;height:40px;border:1px solid var(--line);border-radius:9px;background:rgba(0,0,0,.24);padding:0 10px}
     .editColor{width:52px;height:40px;padding:3px;border:1px solid var(--line);border-radius:9px;background:rgba(0,0,0,.24)}
@@ -157,6 +161,7 @@
         <b id="boardTitle">保存デッキ</b>
         <input class="search" id="searchInput" placeholder="デッキ名 / ID / タグで検索" />
       </div>
+      <div id="publicQuota" role="status"></div>
       <div class="grid" id="deckGrid"></div>
     </section>
     <div class="message" id="message"></div>
@@ -176,7 +181,7 @@
       if (account) account.textContent = linked ? "ログイン済み" : "ゲスト";
     })();
   </script>
-  <script type="module" src="./deck_list.js?v=20261015_return_play1"></script>
+  <script type="module" src="./deck_list.js?v=20261223_public"></script>
   <script src="./ui_stability_20260825.js?v=20260826_deckspace1" defer></script>
 </body>
 </html>

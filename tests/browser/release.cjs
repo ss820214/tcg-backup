@@ -63,6 +63,21 @@ async function setup(browser) {
         { name: key, kind: 'unit', type: '水', hp: 40, sp: 20, cost: 1, actions: [] },
       ]),
     );
+    if (query.has('sampleDecks')) {
+      for (const [key, title] of Object.entries({
+        a: 'abc',
+        b: '2件目',
+        c: '3件目',
+        d: '下書き',
+        e: 'Ａbc',
+      }))
+        testDb.set('decks/' + key, {
+          title,
+          deck,
+          ownerUid: key === 'e' ? 'test-b' : 'test-a',
+          visibility: key === 'd' ? 'private' : 'public',
+        });
+    }
     if (!query.has('room')) return;
     const gameMode = query.get('gameMode') || 'invasion';
     const room = 'rooms/1234/';
@@ -101,6 +116,41 @@ async function setup(browser) {
 async function open(p, page) {
   await p.goto(origin + page, { waitUntil: 'domcontentloaded' });
   assert.deepEqual(errors, []);
+}
+async function publications(p) {
+  await p.addInitScript(() => {
+    window.fetch = async (input, init) => {
+      const id = String(input).split('/').pop();
+      const record = window.testDb.get('decks/' + id);
+      if (init.method || !record) throw new Error('unexpected write');
+      return new Response(
+        JSON.stringify({
+          updateTime: '2026-12-22T00:00:00Z',
+          fields: { ownerUid: { stringValue: record.ownerUid }, deck: { mapValue: {} } },
+        }),
+      );
+    };
+  });
+  await open(p, 'deck_list.html?sampleDecks=1');
+  await p.waitForSelector('[data-edit]');
+  assert.match(await p.innerText('#publicQuota'), /3 \/ 3/);
+  assert.equal(await p.locator('[data-edit]').count(), 4);
+  const card = p.locator('.deckCard').filter({ hasText: '下書き' });
+  await card.locator('[data-edit]').click();
+  await card.locator('[data-vis]').selectOption('public');
+  await card.locator('[data-title]').fill('Ａ Ｂ Ｃ');
+  await card.locator('[data-save-meta]').click();
+  await card.locator('.editFeedback').filter({ hasText: '同じ名前' }).waitFor();
+  await card.locator('[data-title]').fill('4件目');
+  await card.locator('[data-save-meta]').click();
+  await card.locator('.editFeedback').filter({ hasText: '3件まで' }).waitFor();
+  assert.equal(await p.evaluate(() => testDb.get('decks/d').visibility), 'private');
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await p.click('#tabPublic');
+  await p.locator('#boardTitle').filter({ hasText: '公開デッキ' }).waitFor();
+  assert.equal(await p.locator('.deckName').count(), 3);
+  assert.equal(await p.locator('[data-edit]').count(), 0);
+  checks += 4;
 }
 async function home(p) {
   await open(p, 'index.html');
@@ -288,7 +338,7 @@ async function result(p) {
     args: ['--disable-gpu'],
   });
   try {
-    for (const scenario of [play, lobby, board, result, home]) {
+    for (const scenario of [publications, play, lobby, board, result, home]) {
       const p = await setup(browser);
       try {
         await scenario(p);

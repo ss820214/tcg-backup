@@ -15,9 +15,9 @@ const home = read("public/index.html");
 const deck = read("public/deck.js");
 const playHtml = read("public/play.html");
 
-assert.match(home, /id="deckVersionPill">v1\.4\.0/);
-assert.match(deck, /"V1\.4\.0"/);
-assert.match(home, /deck\.js\?v=20261222_v140/);
+assert.match(home, /id="deckVersionPill">v1\.4\.1/);
+assert.match(deck, /"V1\.4\.1"/);
+assert.match(home, /deck\.js\?v=20261223_v141/);
 
 // Browser defense headers must be included without overriding the existing
 // no-cache rules, and no new billable Firebase products are configured.
@@ -48,9 +48,13 @@ const queue = store.slice(store.indexOf("async function queueAdminGrant("),
 assert.match(queue, /visibility: "private"/);
 assert.match(store, /where\("visibility", "==", "public"\), where\("type", "==", "operation_gift"\)/);
 
-// Public-title checks must not request unrelated private records.
-assert.match(lib, /where\("title","==",title\),where\("visibility","==","public"\)/);
-assert.match(libCore, /where\("title","==",title\),where\("visibility","==","public"\)/);
+// Every editor uses the same public-only server query.
+const writer = read("public/deck_write.js");
+for (const entry of [lib, libCore, read("public/deck_list_core_20261005.js")]) {
+  assert.match(entry, /await writeDeck\(db,/);
+  assert.doesNotMatch(entry, /await (?:setDoc|addDoc|updateDoc|deleteDoc)\(/);
+}
+assert.match(writer, /getDocsFromServer\(\s*query\(decks,\s*where\(["']visibility["'],\s*["']==["'],\s*["']public["']\)/);
 
 // All entry points use one atomic capacity reservation; validated behavior is covered by v1.2.2 integration tests.
 assert.match(play, /rooms.enter/);

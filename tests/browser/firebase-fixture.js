@@ -1,4 +1,9 @@
-const user = { uid: window.testUid || 'test-a', isAnonymous: true, providerData: [] };
+const user = {
+  getIdToken: async () => 'fixture',
+  uid: window.testUid || 'test-a',
+  isAnonymous: true,
+  providerData: [],
+};
 export const initializeApp = () => ({}),
   getApps = () => [],
   getAuth = () => ({ currentUser: user }),
@@ -7,7 +12,7 @@ export const initializeApp = () => ({}),
     return () => {};
   },
   signInAnonymously = async () => ({ user }),
-  getFirestore = () => ({}),
+  getFirestore = () => ({ app: { options: { projectId: 'demo-deck-test' } } }),
   serverTimestamp = () => ({ seconds: Date.now() / 1000 }),
   Timestamp = { fromMillis: (n) => ({ seconds: n / 1000 }), now: serverTimestamp },
   increment = (n) => n;
@@ -39,6 +44,7 @@ export const getDoc = async (p) => snapshot(p),
       .map(snapshot);
     return { docs, size: docs.length, empty: !docs.length, forEach: (f) => docs.forEach(f) };
   };
+export const getDocsFromServer = getDocs;
 export const onSnapshot = (r, ...a) => {
   const fn = a.find((v) => typeof v === 'function');
   const call = () => Promise.resolve(typeof r === 'string' ? getDoc(r) : getDocs(r)).then(fn);

@@ -1,3 +1,4 @@
+import { catalogue } from "./deck_publication.js";
 import {validDeckMap} from './starter_practice.js?v=20261222_v140';
 import {createRoomService,rememberMatch,forgetMatch,validRoomCode,validPlayerId} from "./room_session.js?v=20261222_v140";
 import { mergeBattleCardDefinitions } from "./battle_card_catalog.js?v=20261114_flow1";
@@ -51,7 +52,6 @@ import {
   Timestamp,
   query,
   where,
-  limit,
   runTransaction,
   serverTimestamp,
   getDocs,
@@ -311,15 +311,9 @@ async function loadPublicDeckCandidates() {
   const snap = await getDocs(query(
     collection(db, "decks"),
     where("visibility", "==", "public"),
-    limit(100),
   ));
-  const items=[];
-  snap.forEach(d=>{
-    const record=d.data()||{};
-    if(record.deck && typeof record.deck==="object" && !Array.isArray(record.deck))
-      items.push({id:d.id,...record});
-  });
-  return items;
+  return catalogue(snap.docs.map(d => ({id:d.id, data:d.data()})))
+    .map(({id,data}) => ({...data,id}));
 }
 
 async function ensureCpuPlayerDocFromPublicDeck() {

@@ -1,18 +1,17 @@
+import { writeDeck } from "./deck_write.js";
+import { deckRecord, PUBLIC_HINT } from "./deck_publication.js";
 // public/deck_library.js
 // v20261008_guest_save_limit2
 // Single-save UI + guest 2-deck / registered 10-deck cloud save + copy-safe overwrite semantics.
 
-import { initDeckLibrary as initDeckLibraryCore } from "./deck_library_core_20261005.js?v=20261108_v120_private_read";
+import { initDeckLibrary as initDeckLibraryCore } from "./deck_library_core_20261005.js?v=20261223_public";
 import { ensureSignedIn } from "./auth.js?v=20260627_perm1";
 import {
   collection,
   query,
   where,
-  limit,
-  getDocs,
+  getDocsFromServer,
   getDoc,
-  addDoc,
-  setDoc,
   doc,
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
@@ -81,20 +80,11 @@ function saveLocalSnapshot(snap = {}) {
 }
 async function ownDeckCount(db, uid) {
   try {
-    const snap = await getDocs(query(collection(db, "decks"), where("ownerUid", "==", uid), limit(20)));
-    return snap.size;
+    const snap = await getDocsFromServer(query(collection(db, "decks"), where("ownerUid", "==", uid)));
+    return snap.docs.filter(d => deckRecord(d.data())).length;
   } catch (error) {
     throw new Error("保存デッキ数を確認できません。通信状態を確認してください。", { cause: error });
   }
-}
-// Public names are shared across creators. Reject collisions before saving.
-async function ensureUniquePublicTitle(db, title, excludeId="") {
-  const name=String(title||"").trim().normalize("NFKC").toLocaleLowerCase("ja");
-  if (!name) throw new Error("公開デッキには名前を付けてください。");
-  // Title equality is indexed by Firestore without requiring a composite index.
-  const docs=await getDocs(query(collection(db,"decks"),where("title","==",title),where("visibility","==","public"),limit(50)));
-  if(docs.docs.some(d=>d.id!==excludeId&&d.data()?.visibility==="public"))
-    throw new Error("同じ名前の公開デッキがすでにあります。別の名前を付けてください。");
 }
 function makePayload(opts, snap, uid, size) {
   const visibility = String(document.getElementById("deckLibVis")?.value || "private");
@@ -250,13 +240,17 @@ function installUnifiedUi(opts = {}) {
         <div class="deckUnifiedVis" id="deckUnifiedVisHost"></div>
         <label class="deckUnifiedColor">テーマ色 <span id="deckUnifiedColorHost"></span></label>
       </div>
-      <div id="deckUnifiedSaveMessage"></div>
+      <div id="deckUnifiedSaveMessage" role="status"></div>
+      <div id="deckPublicHint" style="font-size:12px;color:#b8dffc" hidden></div>
       <div id="deckUnifiedAccountNote"></div>
     `;
     saveRow?.insertAdjacentElement("afterend", panel);
   }
   document.getElementById("deckUnifiedVisHost")?.appendChild(vis);
   document.getElementById("deckUnifiedColorHost")?.appendChild(color);
+  const hint = document.getElementById("deckPublicHint");
+  hint.textContent = PUBLIC_HINT;
+  vis.addEventListener("change", () => { hint.hidden = vis.value !== "public"; });
   box.hidden = true;
 
   const note = document.getElementById("deckUnifiedAccountNote");
@@ -323,24 +317,7 @@ function installUnifiedUi(opts = {}) {
           }
         }
 
-        if (payload.visibility === "public") await ensureUniquePublicTitle(db, payload.title, targetId);
-
-        // Public titles are unique (case and full-width differences ignored).
-        // Updating the same document is allowed; other titles are rejected.
-        if (payload.visibility === "public") {
-          const normalizeTitle = value => String(value || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("ja");
-          const wanted = normalizeTitle(payload.title);
-          const publicDocs = await getDocs(query(collection(db, "decks"), where("visibility", "==", "public")));
-          const duplicate = publicDocs.docs.some(entry =>
-            entry.id !== targetId && normalizeTitle(entry.data()?.title) === wanted
-          );
-          if (duplicate) throw new Error("同じ名前の公開デッキがあります。別の名前に変更してください。");
-        }
-
-        if (targetId) {
-          await setDoc(doc(db, "decks", targetId), payload, { merge:true });
-          setMsg(`保存しました：${payload.title}（${size}/30枚）`, true);
-        } else {
+        if (!targetId) {
           const maxDecks = linked ? 10 : 2;
           if (await ownDeckCount(db, linkedUid) >= maxDecks) {
             throw new Error(linked
@@ -348,11 +325,11 @@ function installUnifiedUi(opts = {}) {
               : "ゲストは2デッキまで保存できます。さらに保存するにはログイン / 新規登録してください。");
           }
           payload.createdAt = serverTimestamp();
-          const ref = await addDoc(collection(db, "decks"), payload);
-          setLS(LS_LAST_ID, ref.id);
-          removeLS(LS_COPY_SOURCE_ID);
-          setMsg(`保存しました：${payload.title}（${size}/30枚）`, true);
         }
+        const ref = await writeDeck(db, targetId, payload);
+        setLS(LS_LAST_ID, ref.id);
+        removeLS(LS_COPY_SOURCE_ID);
+        setMsg(`保存しました：${payload.title}（${size}/30枚）`, true);
 
         setLS(LS_LAST_VIS, payload.visibility);
         setLS(LS_LAST_THEME, payload.themeColor);

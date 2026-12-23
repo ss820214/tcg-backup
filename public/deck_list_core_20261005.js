@@ -1,3 +1,5 @@
+import { writeDeck } from "./deck_write.js";
+import { catalogue, deckRecord, PUBLIC_LIMIT, PUBLIC_HINT } from "./deck_publication.js";
 // public/deck_list.js
 // v20260822_deck_meta1
 
@@ -6,23 +8,19 @@ import {
   collection,
   query,
   where,
-  limit,
   getDocs,
   getDoc,
   doc,
-  setDoc,
-  deleteDoc,
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
 
 const MAX_DECKS = 10;
-const PUBLIC_LIMIT = 80;
+let loadVersion = 0;
 const LOCAL_KEY = "tcg_deck_local_v20260202_30";
 const DECK_TITLE_KEY = "tcg_deck_title_v20260204";
 const EX_KEY = "tcg_ex_support_v20260202_30";
 const FIELD_KEY = "tcg_desired_field_v20260702";
 const LAST_ID_KEY = "tcg_cloud_deck_last_id_v20260204";
-const DEVICE_KEY = "tcg_cloud_device_key_v20260204";
 const PENDING_CLOUD_DECK_KEY = "tcg_pending_cloud_deck_v20260822";
 
 const $ = (id) => document.getElementById(id);
@@ -52,18 +50,6 @@ function setLS(k, v) {
   } catch {}
 }
 
-function deviceKey() {
-  let key = getLS(DEVICE_KEY);
-  if (key) return key;
-  try {
-    key = crypto.randomUUID?.() || `dev_${Date.now()}_${Math.random().toString(16).slice(2)}`;
-  } catch {
-    key = `dev_${Date.now()}_${Math.random().toString(16).slice(2)}`;
-  }
-  setLS(DEVICE_KEY, key);
-  return key;
-}
-
 function sumDeck(deck) {
   let total = 0;
   for (const [key, v] of Object.entries(deck || {})) {
@@ -74,19 +60,10 @@ function sumDeck(deck) {
   return total;
 }
 
-function isPlainObject(v) {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function isDeckDoc(data = {}) {
-  const type = String(data.type || data.docType || data.kind || "").toLowerCase();
-  const title = String(data.title || "");
-  if (type === "user_name_index") return false;
-  if (type.includes("template") || type.includes("skill") || type.includes("action") || type.includes("creator")) return false;
-  if (title.includes("技テンプレ")) return false;
-  if (!isPlainObject(data.deck)) return false;
-  const actual = Number(data.deckSize || 0) || sumDeck(data.deck);
-  return actual >= 1 && actual <= 30;
+function isDeckDoc(data) {
+  if (!deckRecord(data)) return false;
+  const size = Number(data.deckSize) || sumDeck(data.deck);
+  return size >= 1 && size <= 30;
 }
 
 function millis(ts) {
@@ -149,47 +126,20 @@ function currentParamsUrl(path) {
   return url.href;
 }
 
-async function safeDocs(q, label) {
-  try {
-    const snap = await getDocs(q);
-    return snap.docs;
-  } catch (e) {
-    console.warn(`deck_list query failed (${label}):`, e?.message || e);
-    return [];
-  }
-}
-
 async function loadDecks() {
+  const version = ++loadVersion;
   const user = await ensureSignedIn();
-  const profileUid = getLS("uid") || user?.uid || "";
-  const key = deviceKey();
-  $("uidPill").textContent = `uid: ${(profileUid || user?.uid || "").slice(0, 10) || "..."}`;
-
-  const decksCol = collection(db, "decks");
-  let docs = [];
-  if (mode === "public") {
-    docs = await safeDocs(
-      query(decksCol, where("visibility", "==", "public"), limit(PUBLIC_LIMIT)),
-      "public",
-    );
-  } else {
-    docs = [
-      ...(await safeDocs(query(decksCol, where("ownerUid", "==", profileUid), limit(80)), "ownerUid")),
-      ...(await safeDocs(query(decksCol, where("ownerKey", "==", key), limit(80)), "ownerKey")),
-    ];
-  }
-
-  const map = new Map();
-  for (const d of docs) {
-    const data = d.data() || {};
-    if (!isDeckDoc(data)) continue;
-    if (mode === "public" && normalizeVisibility(data.visibility) !== "public") continue;
-    map.set(d.id, { id: d.id, data });
-  }
-  const cap = mode === "my" ? MAX_DECKS : PUBLIC_LIMIT;
-  items = Array.from(map.values())
-    .sort((a, b) => millis(b.data.updatedAt) - millis(a.data.updatedAt))
-    .slice(0, cap);
+  if (!user?.uid) throw new Error("もう一度ログインしてください。");
+  if (version !== loadVersion) return;
+  $("uidPill").textContent = `uid: ${user.uid.slice(0, 10)}`;
+  const isPublic = mode === "public";
+  const constraint = isPublic ? where("visibility","==","public") : where("ownerUid","==",user.uid);
+  const snap = await getDocs(query(collection(db, "decks"), constraint));
+  if (version !== loadVersion) return;
+  const rows = snap.docs.map(d => ({id:d.id, data:d.data()}))
+    .filter(r => isDeckDoc(r.data) && (isPublic ? r.data.visibility === "public" : r.data.ownerUid === user.uid));
+  items = (isPublic ? catalogue(rows) : rows)
+    .sort((a,b) => millis(b.data.updatedAt) - millis(a.data.updatedAt));
   render();
 }
 
@@ -221,6 +171,11 @@ function syncModeUI() {
   if (head) head.textContent = mode === "my" ? "保存デッキ" : "公開デッキ";
   $("countPill").textContent =
     mode === "my" ? `${items.length} / ${MAX_DECKS}` : `${items.length}件`;
+  const used = items.filter(it => it.data.visibility === "public").length;
+  const info = $("publicQuota");
+  info.textContent = mode === "my"
+    ? `公開中 ${used} / ${PUBLIC_LIMIT}件　` + (used > PUBLIC_LIMIT ? "上限超過分は一覧に表示されません。公開範囲を変更してください。" : "同名のデッキは先に作成されたものを優先します。")
+    : PUBLIC_HINT;
   const url = new URL(location.href);
   url.searchParams.set("mode", mode);
   history.replaceState(null, "", url.href);
@@ -288,6 +243,7 @@ function renderDeckCard(item, slotNo) {
                 </select>
               </label>
               <label>テーマ色<input class="editColor" data-color type="color" value="${esc(themeColor)}" /></label>
+              <div class="editFeedback" role="status"></div>
               <div class="editActions">
                 <button class="btn" type="button" data-save-meta>変更保存</button>
                 <button class="btn danger" type="button" data-delete>削除</button>
@@ -334,43 +290,48 @@ function renderDeckCard(item, slotNo) {
     }
   });
 
+  const feedback = card.querySelector(".editFeedback");
+  const controls = card.querySelectorAll("[data-save-meta],[data-delete]");
+  function saving(busy) {
+    for (const el of controls) el.disabled = busy;
+    if (busy) feedback.textContent = "処理中…";
+  }
   card.querySelector("[data-save-meta]")?.addEventListener("click", async () => {
     const nextTitle = String(card.querySelector("[data-title]")?.value || "").trim().slice(0, 32);
     const nextVis = normalizeVisibility(card.querySelector("[data-vis]")?.value || "public");
     const nextColor = cleanColor(card.querySelector("[data-color]")?.value || themeColor);
     if (!nextTitle) {
-      message("デッキ名を入力してください。", false);
+      feedback.textContent = "デッキ名を入力してください。";
       return;
     }
+    saving(true);
     try {
-      await setDoc(
-        doc(db, "decks", id),
-        {
-          title: nextTitle,
-          visibility: nextVis,
-          themeColor: nextColor,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true },
-      );
+      await writeDeck(db, id, {
+        title: nextTitle, visibility: nextVis, themeColor: nextColor, updatedAt: serverTimestamp(),
+      });
       message(`変更しました：${nextTitle}`);
       await loadDecks();
     } catch (e) {
       console.error(e);
-      message(`変更保存に失敗しました: ${e?.message || e}`, false);
+      feedback.textContent = e?.message || "変更を保存できませんでした。";
+    } finally {
+      saving(false);
     }
   });
 
   card.querySelector("[data-delete]")?.addEventListener("click", async () => {
     if (!confirm(`削除しますか？\n${title}`)) return;
+    saving(true);
     try {
-      await deleteDoc(doc(db, "decks", id));
+      await writeDeck(db, id, null);
       if (getLS(LAST_ID_KEY) === id) setLS(LAST_ID_KEY, "");
       message("削除しました。");
       await loadDecks();
     } catch (e) {
       console.error(e);
-      message(`削除に失敗しました: ${e?.message || e}`, false);
+      feedback.textContent = e?.message || "削除できませんでした。";
+    } finally {
+      saving(false);
     }
   });
 
@@ -379,6 +340,8 @@ function renderDeckCard(item, slotNo) {
 
 function setMode(nextMode) {
   mode = nextMode === "public" ? "public" : "my";
+  items = [];
+  $("deckGrid").replaceChildren();
   $("searchInput").value = "";
   message("");
   loadDecks().catch((e) => {

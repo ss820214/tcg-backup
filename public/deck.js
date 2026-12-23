@@ -58,7 +58,7 @@ import {
   Timestamp,
 } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
 
-import { initDeckLibrary } from "./deck_library.js?v=20261108_v120_private_read";
+import { initDeckLibrary } from "./deck_library.js?v=20261223_public";
 
 initPostBox();
 
@@ -2337,7 +2337,7 @@ function ensureDeckStartElement() {
 
   // Home and deck editor share one release label to prevent stale home versions.
   const homeReleaseVersion = (
-    document.getElementById("deckVersionPill")?.textContent || "V1.4.0"
+    document.getElementById("deckVersionPill")?.textContent || "V1.4.1"
   ).trim().toUpperCase();
 
   const homeHtml = `

@@ -40,7 +40,7 @@ for (const starter of STARTERS)
 test('three distinct recipes match the proposed starters', () => {
   assert.deepEqual(
     STARTERS.map((x) => x.title),
-    ['猪突猛進', '絶対防衛戦線', '定時退社大作戦'],
+    ['【スターター】脳死特攻', '【スターター】耐久テンプレ', '【スターター】定時退社大作戦'],
   );
   assert.deepEqual(
     STARTERS.map((x) => Object.keys(x.deck).join(',')),

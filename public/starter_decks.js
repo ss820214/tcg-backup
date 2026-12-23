@@ -20,7 +20,7 @@ export const STARTERS = Object.freeze(
   [
     {
       id: 'strike',
-      title: '猪突猛進',
+      title: '【スターター】脳死特攻',
       style: '攻撃',
       level: 1,
       upgrade: '宝石の「紅玉の先鋒」は、軽いコストで前線に出せる攻撃役。',
@@ -45,7 +45,7 @@ export const STARTERS = Object.freeze(
     },
     {
       id: 'guard',
-      title: '絶対防衛戦線',
+      title: '【スターター】耐久テンプレ',
       style: '防衛',
       level: 2,
       upgrade: '宝石の「蒼玉の守護者」は、自分を回復しながら相手のSPを削れる。',
@@ -70,7 +70,7 @@ export const STARTERS = Object.freeze(
     },
     {
       id: 'escape',
-      title: '定時退社大作戦',
+      title: '【スターター】定時退社大作戦',
       style: '侵入',
       level: 3,
       upgrade: '童話の「空飛ぶ少年ピーター」は、回避を使いながら前進できる。',

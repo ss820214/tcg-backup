@@ -237,6 +237,14 @@ async function starters(p) {
   await open(p, 'play.html');
   await p.waitForSelector('#starters[open]');
   assert.equal(await p.locator('[data-starter]').count(), 3);
+  for (const width of [320, 360, 375, 390, 412]) {
+    await p.setViewportSize({ width, height: 675 });
+    await p.click('[data-starter=escape]');
+    assert.equal(await p.textContent('[data-starter=escape] b'), '【スターター】定時退社大作戦');
+    assert.ok(await p.evaluate(() => [...document.querySelectorAll('#starterOptions button, #useStarter')]
+      .every(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)), 'starter labels ' + width);
+  }
+  await p.setViewportSize({width: 320, height: 675});
   if (process.env.CAPTURE_STARTERS) await p.screenshot({ path: process.env.CAPTURE_STARTERS });
   await p.keyboard.press('Escape');
   assert.ok(await p.isDisabled('#solo'));
@@ -251,13 +259,15 @@ async function starters(p) {
   await p.click('#closeStarters');
   p.on('dialog', async (d) => d.accept());
   for (const [id, title, w, h] of [
-    ['strike', '猪突猛進', 320, 568],
-    ['guard', '絶対防衛戦線', 390, 844],
-    ['escape', '定時退社大作戦', 640, 320],
+    ['strike', '【スターター】脳死特攻', 320, 568],
+    ['guard', '【スターター】耐久テンプレ', 390, 844],
+    ['escape', '【スターター】定時退社大作戦', 640, 320],
   ]) {
     await p.setViewportSize({ width: w, height: h });
     await p.click('#openStarters');
     await p.click('[data-starter=' + id + ']');
+    assert.equal(await p.textContent('[data-starter=' + id + '] b'), title);
+    assert.equal(await p.textContent('#useStarter'), '「' + title + '」で遊ぶ');
     await p.click('#starterContents summary');
     assert.equal(await p.locator('#starterCards li').count(), 8);
     await p.click('#starterGuide summary');
@@ -292,8 +302,8 @@ async function starters(p) {
     'keep',
     'existing',
     [
-      ['猪突猛進', 'private', 30],
-      ['絶対防衛戦線', 'private', 30],
+      ['【スターター】脳死特攻', 'private', 30],
+      ['【スターター】耐久テンプレ', 'private', 30],
     ],
   ]);
   await p.click('#solo');

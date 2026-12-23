@@ -21,7 +21,7 @@ export function createPicker({ choose, mode, read, save }) {
     <button type="button" data-starter="${s.id}" style="--tone:${s.color}" aria-pressed="false">
       <svg viewBox="0 0 60 60" aria-hidden="true">${marks[i]}</svg>
       <span><small>0${i + 1}　${s.style}型　${i === 0 ? '初心者におすすめ' : i === 1 ? 'じっくり守る' : '侵略戦におすすめ'}</small>
-        <b>${s.title}</b></span>
+        <b>${s.title.replace(/^【スターター】/, '<em>$&</em>')}</b></span>
       <i aria-hidden="true"></i>
     </button>`,
   ).join('');

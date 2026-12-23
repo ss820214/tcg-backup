@@ -223,6 +223,83 @@ async function home(p) {
   }
   await p.locator('.deckStartDuel').tap();
   await p.waitForURL('**/play.html');
+  await open(p, 'index.html');
+  await p.waitForSelector('html[data-deck-boot-state=ready]', { state: 'attached', timeout: 30000 });
+  await p.locator('[data-beginner-toggle]').tap();
+  await p.locator('[data-home-action=starters]').tap();
+  await p.waitForSelector('#starters[open]');
+  await open(p, 'deck_list.html');
+  await p.locator('a[href*="starters=1"]').tap();
+  await p.waitForSelector('#starters[open]');
+  checks += 2;
+}
+async function starters(p) {
+  await open(p, 'play.html');
+  await p.waitForSelector('#starters[open]');
+  assert.equal(await p.locator('[data-starter]').count(), 3);
+  if (process.env.CAPTURE_STARTERS) await p.screenshot({ path: process.env.CAPTURE_STARTERS });
+  await p.keyboard.press('Escape');
+  assert.ok(await p.isDisabled('#solo'));
+  await p.evaluate(() => {
+    localStorage.setItem('tcg_deck_local_v20260202_30', '{"draft":2}');
+    localStorage.setItem('tcg_cloud_deck_last_id_v20260204', 'keep');
+    localStorage.setItem('tcg_ex_support_v20260202_30', 'existing');
+  });
+  await p.check('input[value=invasion]');
+  await p.click('#openStarters');
+  assert.equal(await p.locator('[data-starter=escape]').getAttribute('aria-pressed'), 'true');
+  await p.click('#closeStarters');
+  p.on('dialog', async (d) => d.accept());
+  for (const [id, title, w, h] of [
+    ['strike', '猪突猛進', 320, 568],
+    ['guard', '絶対防衛戦線', 390, 844],
+    ['escape', '定時退社大作戦', 640, 320],
+  ]) {
+    await p.setViewportSize({ width: w, height: h });
+    await p.click('#openStarters');
+    await p.click('[data-starter=' + id + ']');
+    await p.click('#starterContents summary');
+    assert.equal(await p.locator('#starterCards li').count(), 8);
+    await p.click('#starterGuide summary');
+    assert.ok(
+      await p.evaluate(() => {
+        const d = document.querySelector('#starters');
+        return d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().bottom <= innerHeight;
+      }),
+    );
+    await p.click('#copyStarter');
+    if (id !== 'escape') {
+      await p.waitForSelector('#savedStarter:visible');
+      assert.ok(await p.isDisabled('#copyStarter'));
+    } else await p.locator('#copyStatus').filter({ hasText: 'いっぱい' }).waitFor();
+    await p.click('#useStarter');
+    assert.equal(await p.innerText('#deckTitle'), title);
+    assert.equal(await p.innerText('#deckCount'), '30 / 30');
+    assert.ok(await p.isEnabled('#solo'));
+    if (id !== 'escape') await p.click('#refreshDeck');
+    checks++;
+  }
+  const result = await p.evaluate(() => [
+    localStorage.getItem('tcg_deck_local_v20260202_30'),
+    localStorage.getItem('tcg_cloud_deck_last_id_v20260204'),
+    localStorage.getItem('tcg_ex_support_v20260202_30'),
+    [...testDb]
+      .filter(([k]) => k.startsWith('decks/'))
+      .map(([, v]) => [v.title, v.visibility, v.deckSize]),
+  ]);
+  assert.deepEqual(result, [
+    '{"draft":2}',
+    'keep',
+    'existing',
+    [
+      ['猪突猛進', 'private', 30],
+      ['絶対防衛戦線', 'private', 30],
+    ],
+  ]);
+  await p.click('#solo');
+  await p.waitForURL('**/battle.html?**', { waitUntil: 'commit' });
+  assert.equal(new URL(p.url()).searchParams.get('gameMode'), 'invasion');
+  checks++;
 }
 async function play(p) {
   const key = 'tcg_deck_local_v20260202_30';
@@ -338,7 +415,7 @@ async function result(p) {
     args: ['--disable-gpu'],
   });
   try {
-    for (const scenario of [publications, play, lobby, board, result, home]) {
+    for (const scenario of [starters, publications, play, lobby, board, result, home]) {
       const p = await setup(browser);
       try {
         await scenario(p);

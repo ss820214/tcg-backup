@@ -35,6 +35,6 @@ for(const page of ['battle.html','match_intro.html','victory.html']){
  new Function('document','page','isHome','$',`${route};ensureRouteStrip();`)(document,page,false,()=>null);
  assert.equal(mounted,false,`${page}: no injected navigation over the screen`);
 }
-assert.match(read('index.html'),/id="deckVersionPill">v1\.4\.1/);
-assert.match(read('deck.js'),/\|\| "V1\.4\.1"/);
-console.log('PASS: independent lobby panels, collapse/restore, re-entry, blocked storage, route opt-out, v1.4.1 labels');
+assert.match(read('index.html'),/id="deckVersionPill">v1\.5\.0/);
+assert.match(read('deck.js'),/\|\| "V1\.5\.0"/);
+console.log('PASS: independent lobby panels, collapse/restore, re-entry, blocked storage, route opt-out, v1.5.0 labels');

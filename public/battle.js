@@ -1,3 +1,4 @@
+import { STARTERS } from "./starter_decks.js";
 import { catalogue } from "./deck_publication.js";
 import {validDeckMap} from './starter_practice.js?v=20261222_v140';
 import {createRoomService,rememberMatch,forgetMatch,validRoomCode,validPlayerId} from "./room_session.js?v=20261222_v140";
@@ -326,6 +327,10 @@ async function ensureCpuPlayerDocFromPublicDeck() {
   catch(error){
     console.warn("[cpu deck] public list unavailable; using own deck",error);
   }
+  // With an empty community catalogue, offer a different starter before mirroring the player.
+  const usePresets = !candidates.length;
+  if (usePresets) candidates = STARTERS.filter(s =>
+    s.title !== me.deckTitle && Object.keys(s.deck).every(id => cardDefs[id] && !cardDefs[id].hidden));
   const chosen=chooseCpuDeck(candidates,fallback,cardDefs);
   const patch={
     name:chosen.source==="public" ? "CPU:"+chosen.title : "CPU",
@@ -333,7 +338,7 @@ async function ensureCpuPlayerDocFromPublicDeck() {
     isCpu:true,
     deck:chosen.deck,
     deckTitle:chosen.title,
-    deckSource:chosen.source,
+    deckSource:usePresets && chosen.source==="public" ? "starter" : chosen.source,
     exSupport:chosen.source==="public" ? chosen.exSupport : (me.exSupport||""),
     desiredField:chosen.source==="public" && chosen.desiredField
       ? normalizeFieldId(chosen.desiredField) : (me.desiredField||myDesiredField()),

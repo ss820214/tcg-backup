@@ -17,6 +17,8 @@ import {
   validRoomCode,
 } from './room_session.js?v=20261222_v140';
 import { PRACTICE_DECK, validDeckMap } from './starter_practice.js?v=20261222_v140';
+import { createPicker } from './starter_picker.js';
+import { useStarter } from './starter_decks.js';
 import { normalizeGameMode } from './invasion_rules.js?v=2';
 
 const $ = (id) => document.getElementById(id);
@@ -56,12 +58,14 @@ const save = (key, value) => {
     /* An established seat is still usable. */
   }
 };
-let practice = false,
+let starter = null,
+  practice = false,
   busy = false,
   lookup = 0;
 let confirmation = query.get('deckSelected') === '1';
 function currentDeck() {
   // A practice selection only exists on this page. Never write it over the editor or the cloud profile.
+  if (starter) return useStarter(starter);
   if (practice) return { deck: { ...PRACTICE_DECK }, deckTitle: 'はじめての練習デッキ', exSupport: '' };
   let deck;
   try {
@@ -77,20 +81,24 @@ function info() {
   $('deckCount').textContent = count + ' / 30';
   $('deckTitle').textContent = deckTitle;
   $('deckStatus').dataset.valid = String(valid);
-  $('deckStatus').textContent = practice
-    ? '練習用の30枚です。編集中のデッキはそのまま残ります。'
-    : valid
-      ? '準備完了。このデッキで対戦できます。'
-      : !count
-        ? '初めての方は練習デッキですぐに遊べます。'
-        : count < 30
-          ? 'あと' + (30 - count) + '枚です。同じカードは4枚まで。'
-          : '30枚、同じカードは4枚までに調整してください。';
+  const temporary = practice || !!starter;
+  $('deckStatus').textContent = starter
+    ? 'スターター選択中。' + (mode() === 'invasion' ? starter.invasion : starter.goal + '。')
+    : practice
+      ? '練習用の30枚です。編集中のデッキはそのまま残ります。'
+      : valid
+        ? '準備完了。このデッキで対戦できます。'
+        : !count
+          ? 'スターターを選ぶと、そのまま対戦できます。'
+          : count < 30
+            ? 'あと' + (30 - count) + '枚です。同じカードは4枚まで。'
+            : '30枚、同じカードは4枚までに調整してください。';
   $('connection').hidden = navigator.onLine;
-  $('practiceDeck').hidden = practice;
-  $('refreshDeck').hidden = !practice;
-  $('restoreDraft').hidden = practice || !read(BACKUP);
-  $('chosenDeckConfirm').hidden = !confirmation || practice || !valid;
+  $('openStarters').disabled = busy;
+  $('practiceDeck').hidden = temporary;
+  $('refreshDeck').hidden = !temporary;
+  $('restoreDraft').hidden = temporary || !read(BACKUP);
+  $('chosenDeckConfirm').hidden = !confirmation || temporary || !valid;
   for (const id of ['solo', 'create', 'join'])
     $(id).disabled = busy || !valid || !navigator.onLine || !$('chosenDeckConfirm').hidden;
   $('resumeMatch').disabled = busy || !navigator.onLine;
@@ -103,12 +111,29 @@ function info() {
 }
 
 $('playerName').value = read(NAME, 'player');
+const openStarters = createPicker({
+  mode,
+  read,
+  save,
+  choose(s) {
+    if (busy) return;
+    starter = s;
+    practice = false;
+    info();
+    msg('');
+  },
+});
+$('openStarters').onclick = () => {
+  if (!busy) openStarters(starter);
+};
 $('practiceDeck').onclick = () => {
+  starter = null;
   practice = true;
   info();
   msg('');
 };
 $('refreshDeck').onclick = () => {
+  starter = null;
   practice = false;
   info();
   msg('');
@@ -146,7 +171,11 @@ function updateMode() {
       ? '通常移動で敵の最奥列へ。柵は2マナ、最大3枚。参加時は作成者の設定が優先されます。'
       : 'ルーム参加時は作成者のモードに合わせます。';
 }
-for (const input of document.querySelectorAll('input[name=gameMode]')) input.onchange = updateMode;
+for (const input of document.querySelectorAll('input[name=gameMode]'))
+  input.onchange = () => {
+    updateMode();
+    info();
+  };
 $('joinCode').value = codeDigits(query.get('code') || '');
 $('joinCode').oninput = (event) => {
   if (!event.isComposing) event.target.value = codeDigits(event.target.value);
@@ -312,4 +341,14 @@ updateMode();
 msg('');
 $('reload').hidden = true;
 document.body.dataset.playReady = 'true';
+if (
+  query.get('starters') === '1' ||
+  (!read('tcg_starters_seen_v150') &&
+    !query.has('code') &&
+    !confirmation &&
+    !read(BACKUP) &&
+    !Object.keys(currentDeck().deck).length &&
+    !readRememberedMatch(read('uid') || auth.currentUser?.uid))
+)
+  openStarters();
 void refreshResume();

@@ -126,3 +126,12 @@ export async function writeDeck(db, id, patch) {
   await request(root + ':commit', { writes });
   return { id };
 }
+
+export async function ownDeckCount(db, uid) {
+  try {
+    const snap = await getDocsFromServer(query(collection(db, 'decks'), where('ownerUid', '==', uid)));
+    return snap.docs.filter((d) => deckRecord(d.data())).length;
+  } catch (error) {
+    throw new Error('保存デッキ数を確認できません。通信状態を確認してください。', { cause: error });
+  }
+}

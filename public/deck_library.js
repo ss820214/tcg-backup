@@ -1,5 +1,5 @@
-import { writeDeck } from "./deck_write.js";
-import { deckRecord, PUBLIC_HINT } from "./deck_publication.js";
+import { writeDeck, ownDeckCount } from "./deck_write.js";
+import { PUBLIC_HINT } from "./deck_publication.js";
 // public/deck_library.js
 // v20261008_guest_save_limit2
 // Single-save UI + guest 2-deck / registered 10-deck cloud save + copy-safe overwrite semantics.
@@ -7,10 +7,6 @@ import { deckRecord, PUBLIC_HINT } from "./deck_publication.js";
 import { initDeckLibrary as initDeckLibraryCore } from "./deck_library_core_20261005.js?v=20261223_public";
 import { ensureSignedIn } from "./auth.js?v=20260627_perm1";
 import {
-  collection,
-  query,
-  where,
-  getDocsFromServer,
   getDoc,
   doc,
   serverTimestamp,
@@ -77,14 +73,6 @@ function saveLocalSnapshot(snap = {}) {
     localStorage.setItem(EX_KEY, String(snap.exSupport || ""));
     if (snap.desiredField) localStorage.setItem(FIELD_KEY, String(snap.desiredField));
   } catch {}
-}
-async function ownDeckCount(db, uid) {
-  try {
-    const snap = await getDocsFromServer(query(collection(db, "decks"), where("ownerUid", "==", uid)));
-    return snap.docs.filter(d => deckRecord(d.data())).length;
-  } catch (error) {
-    throw new Error("保存デッキ数を確認できません。通信状態を確認してください。", { cause: error });
-  }
 }
 function makePayload(opts, snap, uid, size) {
   const visibility = String(document.getElementById("deckLibVis")?.value || "private");

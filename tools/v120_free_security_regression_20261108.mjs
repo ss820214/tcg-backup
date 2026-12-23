@@ -15,9 +15,9 @@ const home = read("public/index.html");
 const deck = read("public/deck.js");
 const playHtml = read("public/play.html");
 
-assert.match(home, /id="deckVersionPill">v1\.4\.1/);
-assert.match(deck, /"V1\.4\.1"/);
-assert.match(home, /deck\.js\?v=20261223_v141/);
+assert.match(home, /id="deckVersionPill">v1\.5\.0/);
+assert.match(deck, /"V1\.5\.0"/);
+assert.match(home, /deck\.js\?v=20261224_v150/);
 
 // Browser defense headers must be included without overriding the existing
 // no-cache rules, and no new billable Firebase products are configured.
@@ -58,7 +58,7 @@ assert.match(writer, /getDocsFromServer\(\s*query\(decks,\s*where\(["']visibilit
 
 // All entry points use one atomic capacity reservation; validated behavior is covered by v1.2.2 integration tests.
 assert.match(play, /rooms.enter/);
-assert.match(playHtml, /play\.js\?v=20261222_v140/);
+assert.match(playHtml, /play\.js\?v=20261224_v150/);
 const roomService=read("public/room_session.js");
 assert.match(roomService,/runTransaction/);
 assert.match(roomService,/next\.length\s*>\s*2/);

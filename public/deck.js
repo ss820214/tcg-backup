@@ -58,7 +58,7 @@ import {
   Timestamp,
 } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
 
-import { initDeckLibrary } from "./deck_library.js?v=20261223_public";
+import { initDeckLibrary } from "./deck_library.js?v=20261224_v150";
 
 initPostBox();
 
@@ -2337,7 +2337,7 @@ function ensureDeckStartElement() {
 
   // Home and deck editor share one release label to prevent stale home versions.
   const homeReleaseVersion = (
-    document.getElementById("deckVersionPill")?.textContent || "V1.4.1"
+    document.getElementById("deckVersionPill")?.textContent || "V1.5.0"
   ).trim().toUpperCase();
 
   const homeHtml = `
@@ -2404,6 +2404,7 @@ function ensureDeckStartElement() {
           <div class="deckHomeBeginnerWrap" data-home-beginner>
             <button class="deckHomeBeginnerBtn" type="button" data-beginner-toggle aria-expanded="false" aria-controls="deckHomeBeginnerPanel" aria-label="初心者ガイドを開く" title="初心者ガイド">🔰</button>
             <nav class="deckHomeBeginnerPanel" id="deckHomeBeginnerPanel" aria-label="初心者ガイド" hidden>
+              <button type="button" data-home-action="starters">スターターデッキ</button>
               <button type="button" data-home-action="beginner">チュートリアル</button>
               <button type="button" data-home-action="guide">遊び方ガイド</button>
               <button type="button" data-home-action="rule">ルール</button>
@@ -2816,6 +2817,10 @@ function setupDeckStartScreen(opts = {}) {
     }
     if (action === "gacha") {
       run(() => navigateWithRouteTransition("./gacha.html", "gacha"));
+      return;
+    }
+    if (action === "starters") {
+      location.assign(new URL("./play.html?starters=1", location.href).href);
       return;
     }
     if (action === "beginner") {

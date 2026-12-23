@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>0バト｜対戦準備</title>
-  <link rel="stylesheet" href="./play.css?v=20261222_v140">
+  <link rel="stylesheet" href="./play.css?v=20261224_v150">
 </head>
 <body>
 <main>
   <header>
     <a href="./index.html" aria-label="ホームに戻る">‹ ホーム</a>
-    <span>0バト <small>V1.4.0</small></span>
+    <span>0バト <small>V1.5.0</small></span>
     <a href="./index.html?skipIntro=1">デッキ編集</a>
   </header>
   <h1>対戦準備</h1>
@@ -34,6 +34,7 @@
     <h2 id="deckHeading">使用デッキ</h2>
     <div class="line"><strong id="deckTitle">編集中のデッキ</strong><span id="deckCount">0 / 30</span></div>
     <p id="deckStatus" role="status">デッキを確認中…</p>
+    <button id="openStarters" type="button" aria-haspopup="dialog">スターターデッキ <small>無料・3種類　›</small></button>
     <div class="pair">
       <button id="practiceDeck" type="button">練習デッキを使う</button>
       <button id="refreshDeck" type="button" hidden>元のデッキに戻す</button>
@@ -55,7 +56,28 @@
     <a id="reload" href="./play.html" hidden>再読み込み</a>
   </section>
 </main>
-<script type="module" src="./play.js?v=20261222_v140"></script>
+<dialog id="starters" aria-labelledby="starterHeading">
+  <div class="starterTop">
+    <div><small>STARTER DECK　/　03</small><h2 id="starterHeading">どう戦いたい？</h2></div>
+    <button type="button" id="closeStarters" aria-label="閉じる" autofocus>×</button>
+  </div>
+  <p class="starterIntro">全3種無料。いつでも選び直せます。</p>
+  <div id="starterOptions" role="group" aria-label="スターターデッキ"></div>
+  <div class="starterBrief" aria-live="polite">
+    <b id="starterQuote"></b>
+    <p id="starterFirst"></p>
+  </div>
+  <details id="starterContents"><summary>デッキの中身 <span>キャラ20枚 ＋ サポート10枚</span></summary><ul id="starterCards"></ul></details>
+  <details id="starterGuide"><summary>立ち回りと改造のヒント</summary><dl id="starterTactics"></dl></details>
+  <div class="starterBottom">
+    <button type="button" class="primary" id="useStarter"></button>
+    <button type="button" id="copyStarter">自分のデッキに複製</button>
+    <div id="copyStatus" role="status"></div>
+    <a id="savedStarter" href="./deck_list.html?mode=my" hidden>保存したデッキを見る ›</a>
+  </div>
+</dialog>
+
+<script type="module" src="./play.js?v=20261224_v150"></script>
 <script>
   window.setTimeout(() => {
     if (!document.body.hasAttribute('data-play-ready')) {

@@ -27,7 +27,8 @@ export const where = () => {},
   getCountFromServer = async () => ({ data: () => ({ count: 0 }) });
 const data = (window.testDb ??= new Map()),
   watch = (window.watch ??= new Map());
-export const doc = (r, ...p) => [r?.path, ...p].filter(Boolean).join('/'),
+export const doc = (r, ...p) =>
+    [r?.path, ...(p.length ? p : [crypto.randomUUID()])].filter(Boolean).join('/'),
   collection = (r, ...p) => ({ path: doc(r, ...p) });
 const snapshot = (path) => ({
   id: path.split('/').pop(),

@@ -10,7 +10,7 @@ const root = endpoint + 'projects/' + projectId + '/databases/(default)/document
 const db = { app: { options: { projectId } } };
 const source = (await readFile(new URL('../public/deck_write.js', import.meta.url), 'utf8'))
   .replace(/import [^;]+;/g, '')
-  .replace('export async function writeDeck', 'async function writeDeck');
+  .replaceAll('export async function ', 'async function ');
 const json64 = (x) => Buffer.from(JSON.stringify(x)).toString('base64url');
 const prefix = randomUUID();
 function client(who) {

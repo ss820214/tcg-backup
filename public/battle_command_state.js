@@ -8,8 +8,8 @@ export function battleCommandState(s={}) {
     let status=s.actionText||'技を選択してください';
     if (s.unitBlocked) status='このキャラは行動できません（疲労・パニック）';
     else if (s.hasAction && mana<cost) status=`マナ不足（必要${cost}／現在${mana}）`;
-    else if (s.hasAction && s.needsTarget && !s.hasTarget) status+=' ／ 盤面の対象をタップ';
-    return {visible:true,ready:!!s.hasAction&&!s.unitBlocked&&mana>=cost&&(!s.needsTarget||s.hasTarget),label:'攻撃決定',status};
+    else if (s.hasAction && s.needsTarget && !s.hasTarget) status+=' ／ '+(s.targetError||'盤面の対象をタップ');
+    return {visible:true,ready:!!s.hasAction&&!s.unitBlocked&&mana>=cost&&(!s.needsTarget||s.hasTarget),label:s.healing?'回復決定':'攻撃決定',status};
   }
   if (!s.hasCard) return hidden;
   if (s.mode==='evolve') return {visible:true,ready:!!s.evolutionReady&&!s.handLocked,label:'進化を実行',status:s.guide||'進化元を選択してください'};

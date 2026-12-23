@@ -11,12 +11,16 @@
 <link rel="stylesheet" href="./ui_stability_20260825.css?v=20260826_deckspace1">
   <link rel="stylesheet" href="./ux_refinement_20261017.css?v=20261113_battle_layout">
 <link rel="stylesheet" href="./invasion.css?v=20261222_v140">
+<link rel="stylesheet" href="./roll_feedback.css?v=20261224_v151">
 </head><body>
+<div id="battleRollFx" aria-hidden="true" hidden><b></b><small></small><strong></strong><em></em><p></p></div>
+<div id="rollAnnounce" role="status" aria-live="polite" aria-atomic="true"></div>
+<dialog id="rollHistory" aria-labelledby="rollHeading"><div class="rollHead"><strong id="rollHeading">判定履歴・直近10件</strong><button type="button">閉じる</button></div><ol></ol></dialog>
 <div id="turnBanner">あなたのターン</div><div id="fxFlash"></div><div id="pinchFx" aria-hidden="true"></div>
 <div id="enemySupportToast" class="enemySupportToast" aria-hidden="true">
 <div class="enemySupportToastHead"><b id="enemySupportToastTitle">相手がサポートを使用</b><button id="enemySupportToastClose" type="button" aria-label="閉じる">×</button></div>
 <div id="enemySupportToastBody" class="enemySupportToastBody"></div></div>
-<header id="battleUtilityBar" aria-label="表示設定"></header>
+<header id="battleUtilityBar" aria-label="対戦メニュー"><button type="button" hidden id="rollReceipt">判定履歴</button></header>
 <div id="app">
 <aside id="leftPane">
  <div class="paneTitle">対戦情報</div>
@@ -25,7 +29,7 @@
  <div id="scoreWrap" class="scoreWrap">
   <div class="scoreRow"><div class="scoreLabel">KILL</div><div class="scoreSide"><div class="scoreSideName">A</div><div id="killMeterA" class="scoreMeter"></div><div id="killTextA" class="scoreText">0/3</div></div><div class="scoreSide"><div class="scoreSideName">B</div><div id="killMeterB" class="scoreMeter"></div><div id="killTextB" class="scoreText">0/3</div></div></div>
   <div class="scoreRow"><div class="scoreLabel">INFIL</div><div class="scoreSide"><div class="scoreSideName">A</div><div id="infilMeterA" class="scoreMeter"></div><div id="infilTextA" class="scoreText">0/3</div></div><div class="scoreSide"><div class="scoreSideName">B</div><div id="infilMeterB" class="scoreMeter"></div><div id="infilTextB" class="scoreText">0/3</div></div></div>
- </div><span id="kills" hidden></span><span id="infil" hidden></span><div id="dice"></div><div id="modeHint" class="small"></div></div>
+ </div><span id="kills" hidden></span><span id="infil" hidden></span><div id="modeHint" class="small"></div></div>
  <div class="paneTitle">操作</div><div class="controls">
  <button id="modeSummon" type="button">召喚</button><button id="modeMove" type="button">移動</button><button id="modeAttack" type="button">攻撃</button><button id="modeEvolve" type="button">進化</button><button id="modeSupport" type="button">サポート</button><button id="doEvolve" type="button" style="display:none">進化実行</button><button id="endTurn" type="button">ターン終了</button></div>
  <div id="quickActions" class="quickActions" style="display:none"><span id="quickMsg" class="small" role="status"></span></div>
@@ -46,7 +50,7 @@
 <nav id="mobileBattleNav" class="mobileBattleNav" aria-label="スマホ用パネル移動"><button type="button" data-jump-target="centerPane">盤面</button><button type="button" data-jump-target="leftPane">操作</button><button type="button" data-jump-target="rightPane">詳細</button></nav>
 <script defer src="./game_board_recovery_20261015.js?v=20261126_invasion1"></script>
 <script defer src="./game_mobile_tabs_20261015.js?v=20261113_battle_hud1"></script>
-<script type="module" src="./game.js?v=20261222_v140"></script>
+<script type="module" src="./game.js?v=20261224_v151"></script>
     <style>
       /* Hide old join buttons while keeping existing battle UI intact. */
       #joinGameBtn,

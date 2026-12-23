@@ -1,5 +1,5 @@
 import {createLongPressClickGuard} from "./battle_input.js?v=20261113_target_fix1";
-import {battleCommandState,createCommandGate} from "./battle_command_state.js?v=20261113_command1";
+import {battleCommandState,createCommandGate} from "./battle_command_state.js?v=20261224_v151";
 import {buildHandGuidance} from "./hand_guidance.js?v=20261113_command_guide1";
 // public/game_ui.js
 // v20260723_stable_restore1
@@ -20,7 +20,7 @@ export function createGameUI(ctx) {
 
     actAllowsAllyTarget,
     actFlags,
-    isSelfRange,
+    isSelfRange, isRecovery, targetError,
 
     // seat/mode/state
     getSeat,
@@ -345,17 +345,21 @@ function updateHandDrawerPosition() {
     const flags=act ? actFlags?.(act)||{} : {};
     const index=getSelectedHandIndex?.(),plan=def&&isSupportCard(def) ? supportPlan?.(def)||{need:"none"} : {};
     const guide=['evolve','support'].includes(mode) ? handGuidanceFor(st) : null;
+    const picked=mode==='support' ? st.units?.find(u=>u.id===getSupportSelection?.()?.firstId) : null;
+    const self=act && isSelfRange(act.range);
+    const error=act && mode==='attack' ? targetError(st,su,act,target) : '';
+    const aim=self ? '自身・'+cardName(su.cardId) : flags.aoe ? '範囲内' : target ? cardName(target.cardId) : '';
     return battleCommandState({
       mode,canControl:!!canControl?.(st),ownUnit:su?.owner===seat,hasCard:!!def,
       hasAction:!!act,unitBlocked:!!su?.fatigue||!!isPanic?.(su)||!(Number(su?.hp)>0),
-      needsTarget:!!act&&!isSelfRange?.(act.range)&&!flags.aoe,hasTarget:!!target,
+      needsTarget:!!act&&!self,hasTarget:!error,targetError:error,healing:!!act&&isRecovery(act),
       mana:normalizeMana?.(st?.mana)?.[seat]?.cur,
       cost:mode==='attack' ? (act ? getActionCost?.(su,act)??Number(act.cost??0) : 0) : def?.cost,
-      actionText:act ? `選択技: ${act.name||"技"}${target ? " ／ 対象: "+cardName(target.cardId) : ""}` : '',
+      actionText:act ? `${act.name||"技"} ${calcHitRateAdapter(su,act)}% ${self ? '' : actRangeLabel(act,su.owner)}${aim&&!error ? " → "+aim : ""}` : '',
       handLocked:index!=null&&!!isHandCardLocked?.(st,index,seat),
       evolutionReady:mode==='evolve'&&index!=null&&!!canSelectedHandEvolve?.(st,index),
       supportReady:mode==='support'&&!guide?.modeDisabled&&!!supportReadyByPlan?.(plan),
-      searchReady:plan.need!=='search'||!!plan.fixedCardId||!!getSupportSearchCardId?.(),guide:guide?.text,
+      searchReady:plan.need!=='search'||!!plan.fixedCardId||!!getSupportSearchCardId?.(),guide:picked ? cardName(def?.id||st.hands?.[seat]?.[index])+" → "+cardName(picked.cardId)+" ／ "+guide?.text : guide?.text,
     });
   }
   function updateAttackConfirmDock(st) {
@@ -1817,25 +1821,8 @@ function updateHandDrawerPosition() {
       const hint = document.createElement("div");
       hint.className = "hint";
 
-      const curAct = acts[getSelectedActionIndex()] || acts[0] || null;
-      const allowAlly =
-        typeof actAllowsAllyTarget === "function"
-          ? actAllowsAllyTarget(curAct)
-          : false;
-
-      const tgt = getSelectedTarget?.(st) || null;
-
-      hint.textContent =
-        `選択ユニット：${cardName(su.cardId)}\n` +
-        `技：${curAct?.name ?? "?"}（コスト:${
-          typeof getActionCost === "function"
-            ? getActionCost(su, curAct)
-            : (curAct?.cost ?? "?")
-        }）\n` +
-        `対象：${tgt ? cardName(tgt.cardId) : "未選択"}\n` +
-        `手順：技を選択 → 対象をクリック → 「攻撃決定」\n` +
-        (allowAlly ? `※この技は味方も対象OK\n` : "") +
-        (su.fatigue ? `\n※疲労中：行動できません` : "");
+      const command=commandStateFor(st);
+      hint.textContent = `${cardName(su.cardId)} ／ ${command.status} ／ ${command.label}`;
       panel.appendChild(hint);
 
       // Both PC and mobile use the one fixed bottom confirmation dock.

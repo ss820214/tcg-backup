@@ -186,8 +186,10 @@ test('scoring checks the board position, never a stale selected unit or an ended
 test('intro navigates to the local game and the release matches all entrypoints', () => {
   const read = (f) => readFileSync(new URL('../public/' + f, import.meta.url), 'utf8');
   assert.doesNotMatch(read('match_intro.js'), /params\.get\("next"\)/);
-  for (const page of ['deck','index','battle','play'])
+  for (const page of ['deck','index','game'])
+    assert.match(read(page + '.html'), /\.js\?v=20261224_v151/);
+  for (const page of ['battle','play'])
     assert.match(read(page + '.html'), /\.js\?v=20261224_v150/);
-  for (const page of ['game', 'match_intro', 'victory'])
+  for (const page of ['match_intro', 'victory'])
     assert.match(read(page + '.html'), /\.js\?v=20261222_v140/);
 });

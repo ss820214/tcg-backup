@@ -1,3 +1,4 @@
+import { createRollView, recordRoll, trackTargets } from "./roll_feedback.js?v=20261224_v151";
 import {normalizeGameMode,fenceBlocks,fenceEdges,goalDistances,fenceAtViewCell,damageTarget,validateFence,scoreInvasion,invasionWinner} from "./invasion_rules.js?v=2";
 import {createBattleConnection} from "./battle_connection.js?v=20261222_v140";
 import {rememberMatch,validPlayerId,validRoomCode} from "./room_session.js?v=20261222_v140";
@@ -8,7 +9,7 @@ import { getCachedCardCollection } from "./card_catalog_cache.js?v=20261021_read
 // v20260725_dark_illusion_gen1
 // ...
 
-import { createGameUI } from "./game_ui.js?v=20261114_name_two1";
+import { createGameUI } from "./game_ui.js?v=20261224_v151";
 import { createBattleReadability } from "./battle_readability.js?v=20261126_invasion1";
 import { createOpponentHandView } from "./opponent_hand_ui.js?v=20261020a";
 import { spatialEffect, validSpatialMove, validSpatialSwap } from "./support_spatial_rules.js?v=20261019a";
@@ -35,7 +36,7 @@ import {
   isSupportCard,
   resolveSupportEffect,
   applyExSupport,
-} from "./support_core.js?v=20261126_invasion1";
+} from "./support_core.js?v=20261224_v151";
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js";
 import {
@@ -207,7 +208,7 @@ const handEl = document.getElementById("hand");
 const cardPreviewEl = document.getElementById("cardPreview");
 const actionPickerEl = document.getElementById("actionPicker");
 const detailEl = document.getElementById("detail");
-const diceEl = document.getElementById("dice");
+const showDiceRoll = createRollView();
 const logEl = document.getElementById("log");
 const MOBILE_LAYOUT_QUERY = "(max-width: 760px)";
 
@@ -1706,6 +1707,7 @@ function resetSupportPicks() {
 }
 function setMode(m) {
   fenceTool='';
+  if (mode !== m) selectedTargetId = null;
   mode = m;
 
   if (m !== "support") resetSupportPicks();
@@ -1725,7 +1727,7 @@ function setMode(m) {
         : m === "move"
           ? "移動: 自軍を選択 → 移動先をクリック（マナ-1 / ターン中2マスまで）"
           : m === "attack"
-            ? "行動: 攻撃対象をクリックで選択 → 「攻撃決定」で確定"
+            ? "行動: 技と対象を選択して確定"
             : m === "evolve"
               ? "進化: 進化元を選択 → 手札候補を選択 → 「進化を実行」（疲労中でも可）"
               : m === "support"
@@ -1902,7 +1904,7 @@ function getSupportTargetMode(def) {
     }
   }
 
-  if (!ts.length) return "any";
+  if (!ts.length) return eff0?.type==="heal" ? "ally" : "any";
   if (ts.includes("any")) return "any";
   if (ts.includes("ally")) return "ally";
   if (ts.includes("enemy")) return "enemy";
@@ -1979,7 +1981,10 @@ function supportLegalPair(st, def, firstId, secondId) {
 function supportReadyByPlan(plan) {
   const need = plan?.need || "none";
   if (need === "none") return true;
-  if (need === "unit") return !!supportTarget1Id;
+  if (need === "unit") {
+    const target = currentState?.units?.find(u=>u.id===supportTarget1Id);
+    return supportCanPickUnit(target,seat,getSupportTargetMode(selectedHandDef(currentState)));
+  }
   if (need === "unit2") return !!supportTarget1Id && !!supportTarget2Id && supportLegalPair(currentState,selectedHandDef(currentState),supportTarget1Id,supportTarget2Id);
   if (need === "unitCell") return !!supportTarget1Id && !!supportTargetCell && supportLegalCell(currentState,selectedHandDef(currentState),supportTarget1Id,supportTargetCell.x,supportTargetCell.y);
   if (need === "units") {
@@ -2170,179 +2175,6 @@ enemySupportToastCloseEl?.addEventListener("click", () => {
 // =====================
 // UI helpers
 // =====================
-let diceRollAnimKey = "";
-let diceRollAnimTimer = null;
-let diceRollAnimDoneTimer = null;
-
-function isDopagakiModeOn() {
-  try {
-    return (
-      document.body?.classList?.contains("dopagaki-mode") ||
-      localStorage.getItem("tcg_dopagaki_mode_v1") === "1"
-    );
-  } catch {
-    return false;
-  }
-}
-
-function diceRollLine(lastRoll) {
-  if (!lastRoll) return "";
-  return (
-    "ROLL " +
-    lastRoll.r +
-    " / " +
-    lastRoll.rate +
-    "%  " +
-    (lastRoll.hit ? "成功" : "失敗") +
-    "  (" +
-    lastRoll.actionName +
-    ")"
-  );
-}
-
-function supportRollLine(lastSupportRoll) {
-  if (!lastSupportRoll) return "";
-  const ok = lastSupportRoll.ok ? "成功" : "失敗";
-  return (
-    "ROLL " +
-    lastSupportRoll.r +
-    " / " +
-    lastSupportRoll.label +
-    "  " +
-    ok +
-    "  (Support:" +
-    lastSupportRoll.cardName +
-    ")"
-  );
-}
-
-function currentDiceLines(lastRoll, lastSupportRoll) {
-  const lines = [];
-  if (lastRoll) {
-    const age = nowMs() - (lastRoll.at || 0);
-    if (age <= 5000) lines.push(diceRollLine(lastRoll));
-  }
-  if (lastSupportRoll) {
-    const age2 = nowMs() - (lastSupportRoll.at || 0);
-    if (age2 <= 5000) lines.push(supportRollLine(lastSupportRoll));
-  }
-  return lines;
-}
-
-function latestRollForAnimation(lastRoll, lastSupportRoll) {
-  const candidates = [];
-  if (lastRoll?.at) {
-    candidates.push({
-      key: "action:" + lastRoll.at,
-      at: Number(lastRoll.at || 0),
-      final: Math.trunc(Number(lastRoll.r ?? 0) || 0),
-      label: String(lastRoll.actionName || "Action"),
-      ok: !!lastRoll.hit,
-      type: "action",
-    });
-  }
-  if (lastSupportRoll?.at) {
-    candidates.push({
-      key: "support:" + lastSupportRoll.at,
-      at: Number(lastSupportRoll.at || 0),
-      final: Math.trunc(Number(lastSupportRoll.r ?? 0) || 0),
-      label: String(lastSupportRoll.cardName || "Support"),
-      ok: !!lastSupportRoll.ok,
-      type: "support",
-    });
-  }
-  candidates.sort((a, b) => b.at - a.at);
-  const picked = candidates[0] || null;
-  if (!picked) return null;
-  if (nowMs() - picked.at > 1600) return null;
-  return picked;
-}
-
-function startDiceRollAnimation(primary, finalLines) {
-  if (!diceEl || !primary) return;
-  if (diceRollAnimTimer) clearInterval(diceRollAnimTimer);
-  if (diceRollAnimDoneTimer) clearTimeout(diceRollAnimDoneTimer);
-
-  const dopa = false; // Keep combat dice brief even in special mode.
-  const maxTicks = 20; // About one second of visible rolling.
-  const tickMs = 50;
-  const revealMs = 1900; // Keep the actual rolled value readable on phones.
-
-  let tick = 0;
-  diceEl.classList.remove("diceReveal", "ok", "bad", "diceDopaRolling");
-  diceEl.classList.add("diceRolling");
-  if (dopa) diceEl.classList.add("diceDopaRolling");
-  diceEl.innerHTML =
-    '<div class="diceRollBox' + (dopa ? ' diceRollBoxDopa' : '') + '">' +
-    '<span class="diceRollLabel">' + (dopa ? "ARE YOU READY!!" : "ROLLING") + "</span>" +
-    '<span class="diceRollNum">--</span>' +
-    '<span class="diceRollSub">' + escapeBattleHtml(primary.label) + "</span>" +
-    (dopa ? '<span class="diceRollPhase">3</span>' : "") +
-    "</div>";
-
-  const writeTick = (value) => {
-    const num = diceEl.querySelector(".diceRollNum");
-    if (num) num.textContent = String(value).padStart(2, "0");
-  };
-
-  const writeDopaPhase = () => {
-    if (!dopa) return;
-    const label = diceEl.querySelector(".diceRollLabel");
-    const phase = diceEl.querySelector(".diceRollPhase");
-    if (!label || !phase) return;
-    if (tick < 8) {
-      label.textContent = "ARE YOU READY!!";
-      phase.textContent = "3";
-    } else if (tick < 16) {
-      label.textContent = "COUNT DOWN";
-      phase.textContent = "2";
-    } else if (tick < 24) {
-      label.textContent = "COUNT DOWN";
-      phase.textContent = "1";
-    } else {
-      label.textContent = "ROLL!";
-      phase.textContent = "ROLL!";
-    }
-  };
-
-  writeDopaPhase();
-  diceRollAnimTimer = setInterval(() => {
-    tick += 1;
-    writeDopaPhase();
-    writeTick(1 + Math.floor(Math.random() * 100));
-    if (tick >= maxTicks) {
-      clearInterval(diceRollAnimTimer);
-      diceRollAnimTimer = null;
-      writeTick(primary.final || 0);
-      diceEl.classList.remove("diceRolling");
-      diceEl.classList.add("diceReveal", primary.ok ? "ok" : "bad");
-      const verdict = diceEl.querySelector(".diceRollLabel");
-      if (verdict) verdict.textContent = primary.ok ? "成功" : "失敗";
-      diceRollAnimDoneTimer = setTimeout(() => {
-        diceRollAnimDoneTimer = null;
-        diceEl.classList.remove("diceReveal", "ok", "bad", "diceDopaRolling");
-        diceEl.textContent = ""; // Cleared after the result has remained readable.
-      }, revealMs);
-    }
-  }, tickMs);
-}
-
-function showDiceRoll(lastRoll, lastSupportRoll) {
-  if (!diceEl) return;
-
-  const lines = currentDiceLines(lastRoll, lastSupportRoll);
-  const primary = latestRollForAnimation(lastRoll, lastSupportRoll);
-
-  if (primary && primary.key !== diceRollAnimKey) {
-    diceRollAnimKey = primary.key;
-    startDiceRollAnimation(primary, lines);
-    return;
-  }
-
-  if (diceRollAnimTimer || diceRollAnimDoneTimer) return;
-  diceEl.textContent = lines.join("\n");
-}
-
 function flashTurnBanner() {
   if (!turnBanner) return;
   clearTimeout(flashTurnBanner._fadeTimer);
@@ -3899,7 +3731,7 @@ function isSelfRange(r) {
   const s = String(r ?? "")
     .trim()
     .toLowerCase();
-  return s === "self" || s === "0" || s === "me" || s === "閾ｪ霄ｫ";
+  return s === "self" || s === "0" || s === "me" || s === "自分" || s === "自身" || s === "閾ｪ霄ｫ";
 }
 
 function isLineBlocked(units, attacker, target) {
@@ -4484,7 +4316,7 @@ function setTurnUI(st) {
   if (infilTextA) infilTextA.textContent = ia + "/" + WIN_INFIL_COUNT;
   if (infilTextB) infilTextB.textContent = ib + "/" + WIN_INFIL_COUNT;
 
-  showDiceRoll(st.lastRoll, st.lastSupportRoll);
+  showDiceRoll(st, seat);
 
   try {
     if (exInfoEl) {
@@ -4650,8 +4482,8 @@ function onCellClick(x, y) {
     if (mode === "attack" && canControl(st) && getSelectedUnit(st)?.owner === seat) {
       const attacker = getSelectedUnit(st);
       const act = unitActionChoices(attacker, st)[selectedActionIndex];
-      if (act && (u.owner !== seat || actAllowsAllyTarget(act))) {
-        selectedTargetId = u.id;
+      if (act && (isSelfRange(act.range) || actFlags(act).aoe || u.owner !== seat || actAllowsAllyTarget(act))) {
+        selectedTargetId = isSelfRange(act.range) || actFlags(act).aoe ? null : u.id;
         showUnitDetail(u, st);
         render(st);
         return;
@@ -4706,26 +4538,6 @@ function onCellClick(x, y) {
         }
         render(st);
         return;
-      }
-    }
-
-    // ---- Attack繝｢繝ｼ繝会ｼ壹％縺薙ｒ譛蜆ｪ蜈医↓縺吶ｋ・遺・驥崎ｦ・ｼ・---
-    // 蜻ｳ譁ｹ繧偵け繝ｪ繝・け縺励◆縺ｨ縺阪碁∈謚槭Θ繝九ャ繝亥・譖ｿ縲阪ｈ繧雁・縺ｫ繧ｿ繝ｼ繧ｲ繝・ヨ驕ｸ謚槭′襍ｰ繧九ｈ縺・↓縺吶ｋ
-    if (mode === "attack" && canControl(st)) {
-      const su = getSelectedUnit(st);
-      if (su && su.owner === seat) {
-        const acts = unitActionChoices(su, st);
-        const act = acts[selectedActionIndex] || acts[0] || null;
-
-        const allowAlly = actAllowsAllyTarget(act);
-
-        // 謨ｵ縺ｯ蟶ｸ縺ｫ繧ｿ繝ｼ繧ｲ繝・ヨOK / 蜻ｳ譁ｹ縺ｯ縲悟袖譁ｹ蟇ｾ雎｡OK謚縲阪・縺ｨ縺阪□縺代ち繝ｼ繧ｲ繝・ヨOK
-        if (u.owner !== seat || allowAlly) {
-          selectedTargetId = u.id;
-          showUnitDetail(u, st);
-          render(st);
-          return;
-        }
       }
     }
 
@@ -5115,8 +4927,10 @@ function clampUnitStats10(u) {
   if (u.sp < 0) u.sp = 0;
 
   // Clamp to maxHp/maxSp when they exist.
-  const maxHp = Number.isFinite(Number(u.maxHp)) ? round10(u.maxHp) : null;
-  const maxSp = Number.isFinite(Number(u.maxSp)) ? round10(u.maxSp) : null;
+  const hpLimit = u.maxHp ?? cardDefs?.[u.cardId]?.hp;
+  const spLimit = u.maxSp ?? cardDefs?.[u.cardId]?.sp;
+  const maxHp = Number.isFinite(Number(hpLimit)) ? round10(hpLimit) : null;
+  const maxSp = Number.isFinite(Number(spLimit)) ? round10(spLimit) : null;
 
   if (maxHp != null) u.hp = Math.min(u.hp, maxHp);
   if (maxSp != null) u.sp = Math.min(u.sp, maxSp);
@@ -5138,6 +4952,40 @@ const CRIT_ROLL_MAX = 5; // 1..5 is critical.
 const FUMBLE_ROLL_MIN = 95; // 95..100 is fumble.
 
 // 範囲内ターゲット列挙（AOE用）
+function prepareActionReceipt(s, attacker, targets, act, evaded) {
+  const healing = isRecovery(act);
+  const { hpDelta, spDelta } = getActDeltas(act);
+  const damage = hpDelta < 0 || spDelta < 0;
+  const describe = trackTargets(targets, cardName, attacker);
+  const describeActor = trackTargets([attacker], cardName, attacker);
+  const beforeActor = describeActor();
+  const roll = s.lastRoll;
+  const first = targets[0];
+  const old = { HP:first.hp, SP:first.sp };
+  const blocked = targets.every(t => blocksAssist(t) && isAssistAction(act));
+  const guarded = damage && targets.every(t => t.id !== attacker.id && !isTaimanDamageAllowed(t,attacker));
+  return (counter=0,items=[]) => {
+    let reason = "";
+    if (evaded) reason = "回避された";
+    else if (!roll.hit) reason = roll.r >= FUMBLE_ROLL_MIN ? "ファンブル" : healing ? "回復せず" : damage ? "命中せず" : "不発";
+    else if (counter) reason = "カウンター";
+    else if (blocked) reason = "失魂で補助無効";
+    else if (guarded) reason = "タイマンで防御";
+    else if (damage && roll.r <= CRIT_ROLL_MAX) reason = "クリティカル";
+    // A board popup belongs only to the cell it is anchored on.
+    if (healing && roll.hit) {
+      items.length = 0;
+      for (const kind of ["HP","SP"]) {
+        const delta = first[kind.toLowerCase()] - old[kind];
+        if (delta > 0) items.push({kind,delta});
+      }
+    }
+    let target = describe(healing && roll.hit);
+    if (!targets.includes(attacker) && beforeActor !== describeActor()) target += " ／ " + describeActor();
+    recordRoll(s, roll, {from:attacker.owner,actor:cardName(attacker.cardId),target,reason,healing});
+  };
+}
+
 function listTargetsForAoe(s, attacker, act) {
   const units = Array.isArray(s?.units) ? s.units : [];
   const flags = actFlags(act);
@@ -5177,7 +5025,7 @@ function listTargetsForAoe(s, attacker, act) {
 
     if (isAll) out.push(u);
     else {
-      if (normSeat(u.owner) !== normSeat(attacker.owner)) out.push(u);
+      if (isRecovery(act) === (normSeat(u.owner) === normSeat(attacker.owner))) out.push(u);
     }
   }
   return out;
@@ -5362,15 +5210,13 @@ async function execAttack(st) {
   const act = acts[selectedActionIndex] || acts[0];
   if (!act) return;
 
-  const flags0 = actFlags(act);
-  const needTarget = !isSelfRange(act.range) && !flags0.aoe;
-  const target = getSelectedTarget(st); // 笨・譛ｪ螳夂ｾｩ繝舌げ蟇ｾ遲・
-  if (needTarget && !target) return;
+  const target = getSelectedTarget(st);
+  if (targetError(st,su,act,target)) return;
 
   // Snapshot selection before the transaction.
   const attackerIdSnap = su.id;
   const actionIndexSnap = selectedActionIndex;
-  const targetIdSnap = selectedTargetId;
+  const targetIdSnap = isSelfRange(act.range) || actFlags(act).aoe ? null : selectedTargetId;
 
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(stateRef);
@@ -5389,8 +5235,13 @@ async function execAttack(st) {
     if (attacker.fatigue) return;
 
     const acts2 = unitActionChoices(attacker, s);
-    const act2 = acts2[actionIndexSnap] || acts2[0] || null;
-    if (!act2) return;
+    const act2 = acts2[actionIndexSnap];
+    if (!act2 || attacker.cardId !== su.cardId || act2.name !== act.name || act2.id !== act.id || act2.range !== act.range) return;
+    const targetNow = s.units.find(u=>u.id===targetIdSnap);
+    if (targetError(s,attacker,act2,targetNow)) return;
+    const flags = actFlags(act2);
+    const targets = isSelfRange(act2.range) ? [attacker] :
+      flags.aoe ? listTargetsForAoe(s,attacker,act2) : [targetNow];
 
     // =====================
     // 笘・ｰ∝魂繝√ぉ繝・け・・ame_state.js 縺ｫ蟋碑ｭｲ・・    // =====================
@@ -5425,49 +5276,31 @@ async function execAttack(st) {
     if (mana?.[seat]?.cur < cost) return;
     s.mana = spendManaMut(s.mana, seat, cost);
 
+    let brainwashRoll;
     if (
       act2.__source === "brainwash" &&
       typeof checkBrainwashSuccess === "function" &&
-      !checkBrainwashSuccess(attacker, () => Math.random())
+      !checkBrainwashSuccess(attacker, () => (brainwashRoll = Math.random()))
     ) {
       const actName = String(act2.name ?? "?");
       const logLines = [
         "[" + seat + "] 洗脳失敗：" + cardName(attacker.cardId) + " は " + actName + " を奪えなかった",
       ];
+      const status = getStatusLocal(attacker).brainwash;
+      const raw = Number(status?.rate ?? status?.p ?? status?.v ?? 50);
       s.lastRoll = {
         at: nowMs(),
-        r: "洗脳",
-        rate: 50,
+        r: Math.floor(brainwashRoll * 100) + 1,
+        rate: Number.isFinite(raw) && raw > 1 ? Math.min(100,raw) : 50,
         hit: false,
         actionName: "洗脳:" + actName,
       };
+      recordRoll(s,s.lastRoll,{from:seat,actor:cardName(attacker.cardId),reason:"洗脳失敗"});
       attacker.fatigue = true;
       for (const ln of logLines) logPush(s, ln);
       didConsume = true;
       tx.set(stateRef, s, { merge: true });
       return;
-    }
-
-    const flags = actFlags(act2);
-
-    // 蟇ｾ雎｡鄒､
-    let targets = [];
-    if (isSelfRange(act2.range)) {
-      targets = [attacker];
-    } else if (flags.aoe) {
-      targets = listTargetsForAoe(s, attacker, act2);
-    } else {
-      const tUnit = s.units.find((u) => u.id === targetIdSnap) || null;
-      if (!tUnit || Number(tUnit.hp) <= 0) return;
-
-      // 蟆・ｨ九メ繧ｧ繝・け
-      if (!inActionRange(attacker, tUnit.x, tUnit.y, act2.range)) return;
-
-      if (!flags.pierce) {
-        if (isLineBlocked(s.units, attacker, tUnit)) return;
-      }
-
-      targets = [tUnit];
     }
 
     // 命中率（状態異常込み）
@@ -5484,7 +5317,7 @@ async function execAttack(st) {
       rr.hit &&
       targets.length === 1 &&
       targets[0] &&
-      targets[0].id !== attacker.id
+      targets[0].id !== attacker.id && !isRecovery(act2)
     ) {
       evaded = checkEvadeAdapter(targets[0]);
     }
@@ -5495,15 +5328,7 @@ async function execAttack(st) {
     const actName = String(act2.name ?? "?");
     const label = cardName(attacker.cardId) + ":" + actName;
     const attackFxFrom = { x: attacker.x, y: attacker.y };
-    const attackFxTo =
-      targets.length === 1 && targets[0]
-        ? { x: targets[0].x, y: targets[0].y }
-        : targetIdSnap
-          ? (() => {
-              const t = s.units.find((u) => u.id === targetIdSnap) || null;
-              return t ? { x: t.x, y: t.y } : attackFxFrom;
-            })()
-          : attackFxFrom;
+    const attackFxTo = { x: targets[0].x, y: targets[0].y };
 
     s.lastRoll = {
       at: nowMs(),
@@ -5513,6 +5338,7 @@ async function execAttack(st) {
       actionName: actName,
     };
 
+    const finishRoll = prepareActionReceipt(s, attacker, targets, act2, evaded);
     if (!finalHit) {
       // 失敗ログ（命中失敗 or 回避）
       if (!rr.hit) {
@@ -5543,7 +5369,7 @@ async function execAttack(st) {
       }
 
       // 笘・ヵ繧｡繝ｳ繝悶Ν・郁ｿｽ蜉・会ｼ・5莉･荳翫〒螟ｱ謨励＠縺溘ｉ閾ｪ蛯ｷ
-      if (isFumble) {
+      if (isFumble && !isRecovery(act2)) {
         const { hpDelta, spDelta } = getActDeltas(act2);
 
         const selfItems = [];
@@ -5597,6 +5423,7 @@ async function execAttack(st) {
       }
 
       attacker.fatigue = true;
+      finishRoll();
       normalizePanicForAll(s.units, s.kills, logLines);
       for (const ln of logLines) logPush(s, ln);
 
@@ -5615,7 +5442,7 @@ async function execAttack(st) {
     const hitItems = [];
     const counterItems = [];
 
-    if (isCrit) {
+    if (isCrit && (hpDelta < 0 || spDelta < 0)) {
       logLines.push("クリティカル：ダメージ2倍");
     }
 
@@ -5799,6 +5626,7 @@ async function execAttack(st) {
 
     logLines.push("[" + seat + "] 行動成功：" + label + " → " + tgtName);
 
+    finishRoll(counterItems.length, hitItems);
     const primaryTargetId =
       targets.length === 1 && targets[0]
         ? targets[0].id
@@ -5866,197 +5694,13 @@ function applyPoisonOnTurnStartAdapter(u, s, who, logLines) {
   }
 }
 
-// ---- Support 螳溯｡鯉ｼ・pplySupport 縺悟｣翫ｌ縺ｦ繧よ怙菴朱剞蜍輔￥・・----
-
-function pickEffectByTable(eff, roll) {
-  const table = Array.isArray(eff?.table) ? eff.table : null;
-  if (!table || !table.length) return eff;
-
-  const weights = table.map((r) => {
-    const w = Number(r?.rate ?? r?.p ?? r?.prob ?? 0);
-    return Number.isFinite(w) && w > 0 ? w : 0;
-  });
-  const sum = weights.reduce((a, b) => a + b, 0);
-
-  if (sum <= 0) {
-    const idx = Math.min(
-      table.length - 1,
-      Math.max(0, Math.trunc(((roll - 1) / 100) * table.length)),
-    );
-    const row = table[idx];
-    return row?.effect ? row.effect : row;
-  }
-
-  let acc = 0;
-  for (let i = 0; i < table.length; i++) {
-    acc += weights[i];
-    if (roll <= Math.ceil((acc / sum) * 100)) {
-      const row = table[i];
-      return row?.effect ? row.effect : row;
-    }
-  }
-  const last = table[table.length - 1];
-  return last?.effect ? last.effect : last;
-}
-
-function supportAlwaysSuccessForDraw(eff) {
-  const e = eff?.effect ? eff.effect : eff;
-  if (!e) return false;
-  const t = String(e.type ?? "").trim();
-  return t === "draw";
-}
-
-function applySupportFallback(s, who, def, plan, ctx) {
-  const eff0 = def?.effect || null;
-  if (!eff0) return { ok: false, label: "効果なし" };
-
-  // 笨・table謚ｽ驕ｸ縺ｨ謌仙粥蛻､螳壹・迢ｬ遶九Ο繝ｼ繝ｫ
-  const tableRoll = Math.floor(Math.random() * 100) + 1;
-  const hitRoll = Math.floor(Math.random() * 100) + 1;
-
-  // table がある場合は内容を決定する。
-  const eff = pickEffectByTable(eff0, tableRoll);
-  // caster条件がある場合は満たしていなければ失敗扱い。
-  const cond = eff?.cond ?? eff0?.cond ?? null;
-  if (!casterCondOkInState(s, ctx, cond, cardDefs)) {
-    const label = "cond(caster) NG";
-    return { ok: false, label, eff, hitRoll, tableRoll };
-  }
-  const type = supportTypeOf(eff);
-
-  // draw は強制成功。
-  const rate = Math.max(
-    0,
-    Math.min(100, Math.trunc(Number(eff?.rate ?? eff0?.rate ?? 100))),
-  );
-  const alwaysOk = supportAlwaysSuccessForDraw(eff);
-  const hit = alwaysOk ? true : hitRoll <= rate;
-
-  // 表示用。tableRoll/hitRoll 両方残す。
-  const label =
-    "tbl:" + tableRoll + " / hit:" + hitRoll + " / " +
-    (alwaysOk ? "DRAW(強制)" : rate + "%");
-  if (!hit) return { ok: false, label, eff, hitRoll, tableRoll };
-
-  const units = Array.isArray(s.units) ? s.units : [];
-  const u1 = ctx?.target1Id ? units.find((u) => u.id === ctx.target1Id) : null;
-  const u2 = ctx?.target2Id ? units.find((u) => u.id === ctx.target2Id) : null;
-
-  const curSeq = Number(s.turnSeq ?? 1);
-
-  // 効果適用
-  if (type === "draw") {
-    const n = Math.max(1, Math.trunc(Number(eff?.n ?? eff?.draw ?? 1)));
-    safeDrawCards(s, who, n);
-    logPush(s, "[" + who + "] Support: ドロー +" + n);
-  } else if (type === "heal") {
-    if (!u1) return { ok: false, label, eff, needs: "unit" };
-    const hp = round10(Number(eff?.hp ?? eff?.heal ?? eff?.amount ?? 10));
-    const sp = round10(Number(eff?.sp ?? 0));
-    u1.hp = round10(Number(u1.hp) + hp);
-    u1.sp = round10(Number(u1.sp) + sp);
-    clampUnitStats10(u1);
-    logPush(
-      s,
-      "[" + who + "] Support: 回復 " + cardName(u1.cardId) + " HP+" + hp + (sp ? " SP+" + sp : ""),
-    );
-  } else if (type === "dmg") {
-    if (!u1) return { ok: false, label, eff, needs: "unit" };
-    const hp = round10(
-      Number(eff?.hp ?? eff?.dmg ?? eff?.damage ?? eff?.amount ?? 10),
-    );
-    u1.hp = round10(Number(u1.hp) - Math.abs(hp));
-    clampUnitStats10(u1);
-    if (Number(u1.hp) <= 0)
-      countKillIfNeeded(u1, who, s.kills, null, "Support破壊");
-    logPush(
-      s,
-      "[" + who + "] Support: ダメージ " + cardName(u1.cardId) + " HP-" + Math.abs(hp),
-    );
-  } else if (type === "modRate") {
-    if (!u1) return { ok: false, label, eff, needs: "unit" };
-    const d = Math.trunc(Number(eff?.delta ?? eff?.d ?? 10));
-    if (d >= 0) addOrSetStatus(u1, "aim", d);
-    else addOrSetStatus(u1, "jinx", Math.abs(d));
-    logPush(
-      s,
-      "[" + who + "] Support: 命中" + (d >= 0 ? "+" : "-") + Math.abs(d) + "% → " + cardName(u1.cardId),
-    );
-  } else if (type === "powerUp") {
-    if (!u1) return { ok: false, label, eff, needs: "unit" };
-    const d = Math.trunc(Number(eff?.delta ?? eff?.d ?? 10));
-    addOrSetStatus(u1, "powerUp", d);
-    logPush(s, "[" + who + "] Support: 威力+" + d + " → " + cardName(u1.cardId));
-  } else if (type === "cleanse") {
-    if (!u1) return { ok: false, label, eff, needs: "unit" };
-    u1.status = {};
-    u1.statuses = {};
-    logPush(s, "[" + who + "] Support: 状態異常クリア → " + cardName(u1.cardId));
-  } else if (
-    type === "recoverFatigue" ||
-    type === "fatigueHeal" ||
-    type === "fatigueClear"
-  ) {
-    if (!u1) return { ok: false, label, eff, needs: "unit" };
-    u1.fatigue = false;
-    logPush(s, "[" + who + "] Support: 疲労回復 → " + cardName(u1.cardId));
-  } else if (
-    type === "recoverMove" ||
-    type === "moveReset" ||
-    type === "refreshMove"
-  ) {
-    if (!u1) return { ok: false, label, eff, needs: "unit" };
-    u1.moveTurnSeq = curSeq;
-    u1.moveUsed = 0;
-    logPush(s, "[" + who + "] Support: 移動回数回復 → " + cardName(u1.cardId));
-  } else if (type === "swapPos") {
-    if (!u1 || !u2) return { ok: false, label, eff, needs: "unit2" };
-    const ax = u1.x,
-      ay = u1.y;
-    u1.x = u2.x;
-    u1.y = u2.y;
-    u2.x = ax;
-    u2.y = ay;
-    logPush(
-      s,
-      "[" + who + "] Support: 位置入れ替え " + cardName(u1.cardId) + " ⇔ " + cardName(u2.cardId),
-    );
-  } else if (type === "moveTo") {
-    if (!u1 || !ctx?.targetCell)
-      return { ok: false, label, eff, needs: "unitCell" };
-    const { x, y } = ctx.targetCell;
-    // 遨ｺ繝槭せ縺ｧ縺ｪ縺代ｌ縺ｰ荳ｭ豁｢
-    const occ = units.find(
-      (v) => v && Number(v.hp) > 0 && v.x === x && v.y === y,
-    );
-    if (occ) return { ok: false, label, eff, needs: "unitCell" };
-    u1.x = x;
-    u1.y = y;
-    logPush(
-      s,
-      "[" + who + "] Support: 強制移動 " + cardName(u1.cardId) + " → (" + x + "," + y + ")",
-    );
-  } else if (type === "discardHand" || type === "setCard") {
-    const logs = [];
-    const applied = applyHandEffectsFromAction(s, who, {
-      name: cardName(ctx?.cardId || ""),
-      handEffect: {
-        ...eff,
-        type: type === "setCard" ? "setHand" : "discardHand",
-        targetSeat: eff.targetSeat || "enemy",
-        count: eff.count ?? eff.n ?? 1,
-      },
-    }, logs);
-    logs.forEach((line) => logPush(s, "[" + who + "] Support:" + String(line).replace(/^\s*→\s*/, " ")));
-    if (!applied) return { ok: false, label, eff, reason: "対象手札なし" };
-  } else {
-    // 未対応でも成功扱いにして詰まらせない。
-    logPush(s, "[" + who + "] Support: " + (type || "unknown") + "（未対応効果）");
-  }
-
-  normalizePanicForAll(s.units, s.kills, null);
-
-  return { ok: true, label, eff, hitRoll, tableRoll };
+function recordSupport(s, ret) {
+  const roll = ret?.lastSupportRoll;
+  if (!roll) return;
+  const target = (roll.targets || [roll.targetId,roll.targetId2]).filter(Boolean)
+    .map(id=>s.units.find(u=>u.id===id)).filter(Boolean).map(u=>cardName(u.cardId)).join(" ／ ");
+  recordRoll(s,roll,{target:roll.resultText || target,healing:!!roll.healing,
+    reason:roll.blocked ? "失魂で補助無効" : roll.ok && !ret.applied ? "効果なし" : ""});
 }
 
 function mergeAddedStatuses(added) {
@@ -6178,12 +5822,8 @@ async function execSupport(st) {
     const defSnap = cardDefs?.[cidSnap] || null;
     if (!defSnap || !isSupportCard(defSnap)) return;
 
-    let ret = null;
-    let ok = false;
-    let label = "??";
-
     try {
-      ret = applySupport({
+      const ret = applySupport({
         s,
         seat,
         cardDefs,
@@ -6218,32 +5858,10 @@ async function execSupport(st) {
       if (ret.log) s.log = ret.log;
       if ("lastSupportRoll" in ret) s.lastSupportRoll = ret.lastSupportRoll;
 
-      ok = !!ret.applied;
-      label = ret?.lastSupportRoll?.label || (ok ? "success" : "fail");
+      recordSupport(s,ret);
     } catch (e) {
-      console.warn("[execSupport] core failed -> fallback", e);
-
-      const r = applySupportFallback(s, seat, defSnap, plan, {
-        seat,
-        casterUnitId: casterUnitIdSnap,
-        target1Id: t1Snap,
-        target2Id: t2Snap,
-        targetCell: cellSnap,
-        cardId: cidSnap,
-      });
-
-      ok = !!r.ok;
-      label = String(r.label ?? "fallback");
-    }
-
-    if (!s.lastSupportRoll) {
-      s.lastSupportRoll = {
-        at: nowMs(),
-        r: Math.floor(Math.random() * 100) + 1,
-        ok,
-        label,
-        cardName: cardName(cidSnap),
-      };
+      console.error("[execSupport] aborted", e);
+      return false;
     }
 
     const w = checkWinLocal(s);
@@ -6325,6 +5943,7 @@ async function execEx() {
       if (ret.log) s.log = ret.log;
       if ("lastSupportRoll" in ret) s.lastSupportRoll = ret.lastSupportRoll;
 
+      recordSupport(s,ret);
       logPush(s, "[" + seat + "] EX使用：" + cardName(exId));
       tx.set(stateRef, s, { merge: true });
     } catch (e) {
@@ -6517,6 +6136,25 @@ function onUnitClickedForMode(u, st) {
   }
 }
 
+function isRecovery(act) {
+  const {hpDelta,spDelta}=getActDeltas(act);
+  return hpDelta>=0 && spDelta>=0 && (hpDelta>0 || spDelta>0);
+}
+
+// Same decision in the picker, confirmation dock and transaction.
+function targetError(st, unit, act, target) {
+  if (!unit || !act) return "技を選択";
+  if (isSelfRange(act.range)) return "";
+  if (actFlags(act).aoe) return listTargetsForAoe(st,unit,act).length ? "" : "範囲内に対象なし";
+  if (!target || !(Number(target.hp)>0))
+    return isRecovery(act) ? "範囲内の味方をタップ" : "盤面の対象をタップ";
+  if (isRecovery(act) && target.owner!==unit.owner) return "味方を選択";
+  if (!actAllowsAllyTarget(act) && target.owner===unit.owner) return "敵を選択";
+  if (!inActionRange(unit,target.x,target.y,act.range)) return "射程外";
+  if (!actFlags(act).pierce && isLineBlocked(st.units,unit,target)) return "射線が遮られています";
+  return "";
+}
+
 function actAllowsAllyTarget(act) {
   if (!act) return false;
 
@@ -6685,9 +6323,8 @@ function listCpuLegalAttacks(st, u) {
 
     for (const t of st.units || []) {
       if (!t || Number(t.hp) <= 0) continue;
-      if (normSeat(t.owner) === actor) continue;
-      if (!inActionRange(u, t.x, t.y, act.range)) continue;
-      if (!flags.pierce && isLineBlocked(st.units || [], u, t)) continue;
+      if (isRecovery(act) !== (normSeat(t.owner) === actor)) continue;
+      if (targetError(st,u,act,t)) continue;
       out.push({ attackerId: u.id, actionIndex: i, targetId: t.id, targets: [t.id] });
     }
   }
@@ -6856,6 +6493,7 @@ async function executeCpuSupport(actorSeat, plan) {
     for(const key of ["mana","hands","decks","discards","units","kills","handLocks","log","lastSupportRoll"]) {
       if(result[key]!==undefined) s[key]=result[key];
     }
+    recordSupport(s,result);
     const winner=checkWinLocal(s);
     if(winner){s.winner=winner;logPush(s,"勝者："+winner);}
     tx.set(stateRef,s,{merge:true});
@@ -7070,8 +6708,7 @@ async function executeCpuAttack(actorSeat, attackerId, actionIndex, targetId) {
     } else {
       const t = s.units.find((u) => u && u.id === targetId) || null;
       if (!t || Number(t.hp) <= 0) return;
-      if (!inActionRange(attacker, t.x, t.y, act.range)) return;
-      if (!flags.pierce && isLineBlocked(s.units, attacker, t)) return;
+      if (targetError(s,attacker,act,t)) return;
       targets = [t];
     }
     if (!targets.length) return;
@@ -7087,12 +6724,11 @@ async function executeCpuAttack(actorSeat, attackerId, actionIndex, targetId) {
     const logLines = [];
     const attackFxFrom = { x: attacker.x, y: attacker.y };
     const attackFxTo =
-      targets.length === 1 && targets[0]
-        ? { x: targets[0].x, y: targets[0].y }
-        : attackFxFrom;
+      { x: targets[0].x, y: targets[0].y };
 
     s.lastRoll = { at: nowMs(), r: rr.r, rate, hit: rr.hit, actionName: actName };
 
+    const finishRoll = prepareActionReceipt(s, attacker, targets, act, false);
     if (!rr.hit) {
       const rageDmg = Number(applyRageFailurePenalty?.(attacker) ?? 0);
       if (rageDmg > 0) {
@@ -7120,6 +6756,7 @@ async function executeCpuAttack(actorSeat, attackerId, actionIndex, targetId) {
         if (Number(attacker.hp) <= 0) countKillIfNeeded(attacker, killer, s.kills, logLines, "fumble");
       }
       attacker.fatigue = true;
+      finishRoll();
       logLines.push("[" + actor + "] CPU attack miss: " + label + " (" + rr.r + "/" + rate + ")");
     } else {
       const { hpDelta, spDelta } = getActDeltas(act);
@@ -7231,6 +6868,7 @@ async function executeCpuAttack(actorSeat, attackerId, actionIndex, targetId) {
       }
 
       attacker.fatigue = true;
+      finishRoll(counterItems.length, hitItems);
       const targetName = targets.length === 1 && targets[0] ? cardName(targets[0].cardId) : "targets:" + targets.length;
       logLines.push("[" + actor + "] CPU attack hit: " + label + " -> " + targetName);
       s.lastHit = {
@@ -7413,7 +7051,7 @@ const ui = createGameUI({
   onAfterRender: st=>{ updateBattleReadability(st); refreshUnitDetail(st); renderFences(st); },
 
   actFlags,
-  isSelfRange,
+  isSelfRange, isRecovery, targetError,
   actAllowsAllyTarget,
 
   W,
@@ -7449,6 +7087,7 @@ const ui = createGameUI({
 
   getSelectedActionIndex: () => selectedActionIndex,
   setSelectedActionIndex: (v) => {
+    if (selectedActionIndex !== v) selectedTargetId = null;
     selectedActionIndex = v;
   },
 

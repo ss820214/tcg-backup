@@ -15,9 +15,9 @@ const home = read("public/index.html");
 const deck = read("public/deck.js");
 const playHtml = read("public/play.html");
 
-assert.match(home, /id="deckVersionPill">v1\.5\.0/);
-assert.match(deck, /"V1\.5\.0"/);
-assert.match(home, /deck\.js\?v=20261224_v150/);
+assert.match(home, /id="deckVersionPill">v1\.5\.1/);
+assert.match(deck, /"V1\.5\.1"/);
+assert.match(home, /deck\.js\?v=20261224_v151/);
 
 // Browser defense headers must be included without overriding the existing
 // no-cache rules, and no new billable Firebase products are configured.

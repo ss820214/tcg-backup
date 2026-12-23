@@ -7,6 +7,7 @@ on:
       - release/v1.4.0-rc1
       - release/v1.4.1-rc1
       - release/v1.5.0-rc1
+      - release/v1.5.1-rc1
   workflow_dispatch:
 
 permissions:
@@ -33,6 +34,7 @@ jobs:
           node --check public/deck_library.js
           node --check public/game.js
           node --check public/game_ui.js
+          node --check public/roll_feedback.js
           node --check public/game_mobile_tabs_20261015.js
           node --check public/auth.js
           node tools/deck_regression_20261008.mjs
@@ -83,7 +85,7 @@ jobs:
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_TCG_0BATO }}
-          channelId: ${{ github.ref_name == 'release/v1.5.0-rc1' && 'rc-v150' || github.ref_name == 'release/v1.4.1-rc1' && 'rc-v141' || github.ref_name == 'release/v1.4.0-rc1' && 'rc-v140' || 'preview' }}
+          channelId: ${{ github.ref_name == 'release/v1.5.1-rc1' && 'rc-v151' || github.ref_name == 'release/v1.5.0-rc1' && 'rc-v150' || github.ref_name == 'release/v1.4.1-rc1' && 'rc-v141' || github.ref_name == 'release/v1.4.0-rc1' && 'rc-v140' || 'preview' }}
           projectId: tcg-0bato
           expires: ${{ startsWith(github.ref_name, 'release/') && '7d' || '30d' }}
 

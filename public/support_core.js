@@ -189,7 +189,7 @@ export function resolveSupportEffect(effectSpec, roll) {
     const chosen = hit?.effect ?? null;
     const label = hit?.label || (hit ? `${hit.min}-${hit.max}` : "");
     const ok = !!chosen;
-    return { ok, roll: r, chosen, label, mode: "table" };
+    return { ok, roll: r, chosen, label, mode: "table", band: hit ? hit.min+"〜"+hit.max+(hit.label ? " "+hit.label : "") : "該当なし" };
   }
 
   const rate = clamp(Number(spec.rate ?? 100), 0, 100);
@@ -985,6 +985,33 @@ function filterUnitsByCondLite(list, eff, cardDefs) {
   return out;
 }
 
+function applyHealing(targets,eff,cardDefs,logLines,roll) {
+  const {hp,sp} = readHpSp(eff);
+  const results=[];
+  let blocked=0;
+  for(const t of targets) {
+    const name=cardNameFromDefs(cardDefs,t.cardId);
+    if (assistBlockedForTarget(t)) {
+      logAssistBlocked(logLines,cardDefs,t);
+      results.push(name+" 失魂で補助無効");
+      blocked++;
+      continue;
+    }
+    const deltas=[];
+    for(const [key,amount,max] of [["hp",hp,t.maxHp],["sp",sp,t.maxSp]]){
+      if(!(amount>0))continue;
+      const before=asInt(t[key],0);
+      const limit=asInt(max ?? cardDefs?.[t.cardId]?.[key] ?? 9999,9999);
+      t[key]=Math.max(before,Math.min(before+amount,limit));
+      deltas.push(key.toUpperCase()+"+"+(t[key]-before)+"（"+before+"→"+t[key]+"）");
+    }
+    if(asInt(t.sp,0)>0)t.panic=false;
+    results.push([name,...deltas].join(" "));
+  }
+  roll.blocked=blocked===targets.length;
+  roll.resultText=results.join(" ／ ");
+}
+
 function resolveEffectTargets({
   units,
   seat,
@@ -995,6 +1022,9 @@ function resolveEffectTargets({
   targetUnitId2 = null,
   targetUnitIds = null,
 }) {
+  // Never silently replace a vanished/dead selection with the first living unit.
+  const ids = [...safeArr(targetUnitIds),targetUnitId,targetUnitId2].filter(Boolean);
+  if (ids.some(id=>!isAlive(findUnit(units,id)))) return [];
   // 1) 明示複数指定が最優先
   const explicitMany = findUnits(units, targetUnitIds);
   if (explicitMany.length) return explicitMany;
@@ -1259,6 +1289,11 @@ export function applySupport({
   const lastSupportRoll = {
     at: Date.now(),
     r: res.roll,
+    rate: res.mode==="rate" ? clamp(Number(def.effect?.rate ?? 100),0,100) : null,
+    band: res.band || "",
+    healing: (res.chosen || def.effect)?.type === "heal",
+    resultText: "",
+    blocked: false,
     label: res.label,
     ok: !!res.ok,
     cardId: supportCardId,
@@ -1311,6 +1346,9 @@ export function applySupport({
       targetUnitIds,
     });
     if (!previewTargets.length) return { ok: false, reason: "対象が必要" };
+    if (typeForRules==="heal" && (effForRules.target||"ally")==="ally" &&
+        previewTargets.some(t=>t.owner!==seat)) return {ok:false,reason:"味方を選択"};
+    lastSupportRoll.targets = previewTargets.map(t=>t.id);
   }
 
   if (needCell.has(typeForRules)) {
@@ -1600,25 +1638,8 @@ export function applySupport({
       };
     }
 
-    const { hp, sp } = readHpSp(eff);
-
-    for (const t of targets) {
-      if (assistBlockedForTarget(t)) {
-        logAssistBlocked(logLines, cardDefs, t);
-        continue;
-      }
-      const maxHP = Math.max(0, asInt(cardDefs?.[t.cardId]?.hp, 0));
-      const maxSP = Math.max(0, asInt(cardDefs?.[t.cardId]?.sp, 0));
-
-      if (hp > 0) t.hp = clamp(asInt(t.hp, 0) + hp, 0, maxHP || 9999);
-      if (sp > 0) t.sp = clamp(asInt(t.sp, 0) + sp, 0, maxSP || 9999);
-
-      if (asInt(t.sp, 0) > 0) t.panic = false;
-    }
-
-    logLines.push(
-      `[${seat}] サポート成功：${supportName} (-${baseCost}) ${tag} → ${targets.map(sayTarget).join(" / ")} を HP+${hp} SP+${sp}`,
-    );
+    applyHealing(targets,eff,cardDefs,logLines,lastSupportRoll);
+    logLines.push(`[${seat}] サポート成功：${supportName} (-${baseCost}) ${tag} → ${lastSupportRoll.resultText}`);
   } else if (type === "modRate") {
     if (!targets.length) {
       logLines.push(`[${seat}] サポート不発：対象が必要`);
@@ -2155,6 +2176,11 @@ export function applyExSupport({
   const lastSupportRoll = {
     at: Date.now(),
     r: res.roll,
+    rate: res.mode==="rate" ? clamp(Number(def.effect?.rate ?? 100),0,100) : null,
+    band: res.band || "",
+    healing: (res.chosen || def.effect)?.type === "heal",
+    resultText: "",
+    blocked: false,
     label: res.label,
     ok: !!res.ok,
     cardId: exCardId,
@@ -2205,6 +2231,9 @@ export function applyExSupport({
       targetUnitIds,
     });
     if (!previewTargets.length) return { ok: false, reason: "対象が必要" };
+    if (typeForRules==="heal" && (effForRules.target||"ally")==="ally" &&
+        previewTargets.some(t=>t.owner!==seat)) return {ok:false,reason:"味方を選択"};
+    lastSupportRoll.targets = previewTargets.map(t=>t.id);
   }
 
   if (needCell.has(typeForRules)) {
@@ -2385,25 +2414,8 @@ export function applyExSupport({
       };
     }
 
-    const { hp, sp } = readHpSp(eff);
-
-    for (const t of targets) {
-      if (assistBlockedForTarget(t)) {
-        logAssistBlocked(logLines, cardDefs, t);
-        continue;
-      }
-      const maxHP = Math.max(0, asInt(cardDefs?.[t.cardId]?.hp, 0));
-      const maxSP = Math.max(0, asInt(cardDefs?.[t.cardId]?.sp, 0));
-
-      if (hp > 0) t.hp = clamp(asInt(t.hp, 0) + hp, 0, maxHP || 9999);
-      if (sp > 0) t.sp = clamp(asInt(t.sp, 0) + sp, 0, maxSP || 9999);
-
-      if (asInt(t.sp, 0) > 0) t.panic = false;
-    }
-
-    logLines.push(
-      `[${seat}] EX成功：${supportName} (-${baseCost}) ${tag} → ${targets.map(sayTarget).join(" / ")} を HP+${hp} SP+${sp}`,
-    );
+    applyHealing(targets,eff,cardDefs,logLines,lastSupportRoll);
+    logLines.push(`[${seat}] EX成功：${supportName} (-${baseCost}) ${tag} → ${lastSupportRoll.resultText}`);
   } else if (type === "modRate") {
     if (!targets.length) {
       logLines.push(`[${seat}] EX不発：対象が必要`);

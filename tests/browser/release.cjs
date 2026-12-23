@@ -91,6 +91,57 @@ async function setup(browser) {
     for (const key of ['a', 'b'])
       testDb.set(room + 'players/' + key, { uid: 'test-' + key, ready: false, name: key, deck });
     if (!/game|victory/.test(location.pathname)) return;
+    if (query.has('combat')) {
+      testDb.set('cards/kenkyuui', {
+        name: '研修医',
+        kind: 'unit',
+        type: '草',
+        hp: 20,
+        sp: 10,
+        cost: 1,
+        actions: [
+          {
+            id: 'hataku',
+            name: 'はたく',
+            hpDelta: -10,
+            spDelta: 0,
+            range: 'front1',
+            rate: 40,
+            cost: 1,
+            dmg: 10,
+          },
+          {
+            id: 'teate',
+            name: '応急手当て',
+            hpDelta: 10,
+            spDelta: 0,
+            range: 'front1',
+            rate: 40,
+            cost: 1,
+            dmg: -10,
+          },
+          {
+            id: 'self',
+            name: '自己治療',
+            hpDelta: 10,
+            spDelta: 0,
+            range: 'self',
+            rate: 40,
+            cost: 1,
+            dmg: -10,
+          },
+        ],
+      });
+      testDb.set('cards/nabe_tate', {
+        name: '守君フロント',
+        kind: 'unit',
+        type: '水',
+        hp: 70,
+        sp: 40,
+        cost: 1,
+        actions: [],
+      });
+    }
     testDb.set(room + 'game/match', {
       gameMode,
       seatA: 'a',
@@ -241,10 +292,16 @@ async function starters(p) {
     await p.setViewportSize({ width, height: 675 });
     await p.click('[data-starter=escape]');
     assert.equal(await p.textContent('[data-starter=escape] b'), '【スターター】定時退社大作戦');
-    assert.ok(await p.evaluate(() => [...document.querySelectorAll('#starterOptions button, #useStarter')]
-      .every(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)), 'starter labels ' + width);
+    assert.ok(
+      await p.evaluate(() =>
+        [...document.querySelectorAll('#starterOptions button, #useStarter')].every(
+          (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight,
+        ),
+      ),
+      'starter labels ' + width,
+    );
   }
-  await p.setViewportSize({width: 320, height: 675});
+  await p.setViewportSize({ width: 320, height: 675 });
   if (process.env.CAPTURE_STARTERS) await p.screenshot({ path: process.env.CAPTURE_STARTERS });
   await p.keyboard.press('Escape');
   assert.ok(await p.isDisabled('#solo'));
@@ -361,6 +418,140 @@ async function lobby(p) {
   await p.waitForFunction(() => !testDb.get('rooms/1234/players/a').ready);
   checks++;
 }
+async function combat(p) {
+  await open(p, 'game.html?room=1234&player=a&gameMode=default&combat=1');
+  await p.waitForFunction(
+    () =>
+      document.querySelectorAll('#board .cell[data-x]').length === 35 &&
+      document.querySelector('#battleConnection')?.hidden,
+  );
+  async function reset(roll, enemy = false, status = {}, hp = 40) {
+    await p.evaluate(
+      async ({ roll, enemy, status, hp }) => {
+        const { updateDoc } = await import(
+          'https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js'
+        );
+        const path = 'rooms/1234/game/state';
+        Math.random = () => (roll - 0.5) / 100;
+        const base = {
+          owner: 'A',
+          x: 2,
+          y: 4,
+          hp: 10,
+          sp: 10,
+          maxHp: 20,
+          maxSp: 10,
+          fatigue: false,
+          panic: false,
+        };
+        await updateDoc(path, {
+          turn: 'A',
+          mana: { A: { cur: 6, max: 6 }, B: { cur: 6, max: 6 } },
+          units: [
+            { ...base, id: 'doc', cardId: 'kenkyuui' },
+            {
+              ...base,
+              id: 'tank',
+              cardId: 'nabe_tate',
+              owner: enemy ? 'B' : 'A',
+              y: 3,
+              status,
+              hp,
+              maxHp: 70,
+              sp: 40,
+              maxSp: 40,
+            },
+          ],
+        });
+      },
+      { roll, enemy, status, hp },
+    );
+    await p.waitForFunction(() =>
+      document.querySelector('.cell[data-x="2"][data-y="4"]')?.innerText.includes('研修医'),
+    );
+  }
+  const at = (y) => p.locator('.cell[data-x="2"][data-y="' + y + '"]');
+  async function select(index) {
+    const pos = await at(4).boundingBox();
+    await p.mouse.move(pos.x + 30, pos.y + 32);
+    await p.mouse.down();
+    await p.waitForTimeout(740);
+    await p.mouse.up();
+    await p.locator('button[data-mode=attack]').tap({ timeout: 2000 });
+    await p.locator('.actionOrbitCard').nth(index).tap({ timeout: 2000 });
+    await at(3).tap();
+  }
+  const apply = p.locator('.battleAttackApply'),
+    dock = p.locator('#battleAttackConfirmDock');
+  const fx = p.locator('#battleRollFx'),
+    receipt = p.locator('#rollReceipt');
+  async function verify(r, verdict, values, reason) {
+    await apply.tap({ timeout: 2000 });
+    await p.waitForFunction(
+      (expected) => document.querySelector('#rollReceipt')?.innerText.includes(expected),
+      r + ' ' + verdict,
+      { timeout: 2400 },
+    );
+    const state = await p.evaluate(() => testDb.get('rooms/1234/game/state'));
+    assert.deepEqual(
+      state.units.map((u) => u.hp),
+      values,
+    );
+    assert.equal(state.lastRoll.r, r);
+    assert.equal(await fx.locator('b').innerText(), String(r));
+    assert.match(await fx.innerText(), reason);
+    assert.ok(await fx.isVisible());
+    checks++;
+  }
+  await reset(40, false, { evade: { v: 100 } });
+  await select(1);
+  assert.match(await dock.innerText(), /守君フロント/);
+  assert.equal(await apply.innerText(), '回復決定');
+  await verify(40, '成功', [10, 50], /守君フロント HP\+10（40→50）/);
+  assert.equal(await p.evaluate(() => testDb.get('rooms/1234/game/state').lastHit.targetId), 'tank');
+  assert.ok(await p.locator('#deviceModeBadge').isVisible());
+  await p.emulateMedia({ reducedMotion: 'no-preference' });
+  await reset(41, true);
+  await select(1);
+  assert.ok(await apply.isDisabled());
+  assert.match(await dock.innerText(), /味方を選択/);
+  await p.locator('.battleAttackCancel').tap();
+  await select(0);
+  await verify(41, '失敗', [10, 40], /命中せず/);
+  assert.match(await fx.innerText(), /40以下で成功/);
+
+  await fx.waitFor({ state: 'hidden', timeout: 5000 });
+  await receipt.tap();
+  assert.equal(await p.locator('#rollHistory li').count(), 2);
+  assert.match(await p.locator('#rollHistory li').first().innerText(), /出目 41.*失敗/);
+  await p.locator('#rollHistory button').tap();
+  checks++;
+  await reset(20, true, { evade: { v: 100 } });
+  await select(0);
+  await verify(20, '失敗', [10, 40], /回避された/);
+  await reset(40);
+  await select(2);
+  assert.match(await dock.innerText(), /自身・研修医/);
+  await verify(40, '成功', [20, 40], /自身・研修医/);
+  await reset(10, false, {}, 70);
+  await select(1);
+  await verify(10, '成功', [10, 70], /回復量 0/);
+  await reset(41);
+  await select(1);
+  await verify(41, '失敗', [10, 40], /回復せず/);
+  await reset(99);
+  await select(1);
+  const beforeHit = await p.evaluate(() => testDb.get('rooms/1234/game/state').lastHit.at);
+  await verify(99, '失敗', [10, 40], /ファンブル/);
+  assert.equal(await p.evaluate(() => testDb.get('rooms/1234/game/state').lastHit.at), beforeHit);
+  await reset(12, false, { lostSoul: { v: 1 } });
+  await select(1);
+  await verify(12, '成功', [10, 40], /失魂で補助無効/);
+  await reset(5, true);
+  await select(0);
+  await verify(5, '成功', [10, 20], /クリティカル/);
+}
+
 async function board(p) {
   await p.setViewportSize({ width: 360, height: 675 });
   for (const [id, mode] of [
@@ -425,7 +616,7 @@ async function result(p) {
     args: ['--disable-gpu'],
   });
   try {
-    for (const scenario of [starters, publications, play, lobby, board, result, home]) {
+    for (const scenario of [starters, publications, play, lobby, board, combat, result, home]) {
       const p = await setup(browser);
       try {
         await scenario(p);

@@ -538,7 +538,32 @@ export function getActionCostWithStatus(unit, act){
   const st = getStatus(unit);
   const sludge = Number(st.sludge?.v ?? 0);
   const extra = Number.isFinite(sludge) ? Math.max(0, Math.trunc(sludge)) : 0;
-  return base + extra;
+  const total = base + extra;
+  return total === 0 ? 0 : Math.max(1, total - aidAmount(st.manaAid?.v));
+}
+
+function aidAmount(value){
+  return Number.isInteger(value) && value > 0 ? Math.min(2,value) : 0;
+}
+
+export function canReceiveAid(source,target){
+  return !!source?.owner && source.owner===target?.owner && source.id!==target.id &&
+    Number(target.hp)>0 && Number(target.sp)>0 && !target.panic && !target.fatigue;
+}
+
+export function grantAid(source,target,amount){
+  const v = aidAmount(amount);
+  if (!v || !canReceiveAid(source,target) || blocksAssist(target)) return false;
+  const st=getStatus(target);
+  if (aidAmount(st.manaAid?.v)>=v) return false;
+  st.manaAid={v};
+  return true;
+}
+
+// Called only once the user has committed to paying for a skill, including a failed roll.
+export function consumeAid(unit){
+  delete getStatus(unit).manaAid;
+  if(unit.statuses) delete unit.statuses.manaAid;
 }
 
 export function applyRageFailurePenalty(unit){
@@ -680,6 +705,7 @@ export function blocksAssist(unit){
 }
 
 export function isAssistAction(act){
+  if (act?.manaAid) return true;
   if (!act) return false;
   const hp = Number(act.hpDelta ?? 0);
   const sp = Number(act.spDelta ?? 0);
@@ -752,6 +778,7 @@ export function statusLabelMap(){
     jinx: "命中低下",
     rage: "激怒",
     brainwash: "洗脳",
+    manaAid: "マナ支援",
     sludge: "ヘドロ",
     counter: "カウンター",
     seal: "封印",
@@ -784,6 +811,7 @@ export function formatStatusList(u){
     if (nk === "jinx") return `${name}(命中-${Number(v ?? 10)}%)`;
     if (nk === "rage") return `${name}(失敗時HP-${Number(v ?? 20)})`;
     if (nk === "brainwash") return `${name}(50%)`;
+    if (nk === "manaAid") return "次の技−"+v+"マナ";
     if (nk === "sludge") return `${name}(技コスト+${Number(v ?? 1)})`;
     if (nk === "counter") return `${name}(${Number(v ?? 30)}%/反撃10)`;
     if (nk === "seal") return `${name}`;

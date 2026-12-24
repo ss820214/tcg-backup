@@ -1,5 +1,5 @@
 import {createLongPressClickGuard} from "./battle_input.js?v=20261113_target_fix1";
-import {battleCommandState,createCommandGate} from "./battle_command_state.js?v=20261224_v151";
+import {battleCommandState,createCommandGate} from "./battle_command_state.js?v=20261225_aid";
 import {buildHandGuidance} from "./hand_guidance.js?v=20261113_command_guide1";
 // public/game_ui.js
 // v20260723_stable_restore1
@@ -267,7 +267,8 @@ function handCardActionLines(def) {
   }
   const acts = Array.isArray(def?.actions) ? def.actions : [];
   if (!acts.length) return ["技なし"];
-  return acts.map(a => {
+  const entry = def?.cardEffects?.some(e=>e.type==="manaAid") ? ["登場時 周囲4マスの味方 −1"] : [];
+  return entry.concat(acts.map(a => {
     const bits = [String(a.name || "技")];
     const cost = a.cost ?? a.mana;
     if (cost != null) bits[0] += `[${cost}]`;
@@ -276,8 +277,9 @@ function handCardActionLines(def) {
     if (hp) bits.push(vitalDeltaText("HP", hp));
     if (sp) bits.push(vitalDeltaText("SP", sp));
     if (a.rate != null) bits.push(`${a.rate}%`);
+    if(a.manaAid)bits.push("味方の技−"+a.manaAid);
     return bits.join(" ");
-  });
+  }));
 }
 
 function updateHandDrawerPosition() {
@@ -352,10 +354,10 @@ function updateHandDrawerPosition() {
     return battleCommandState({
       mode,canControl:!!canControl?.(st),ownUnit:su?.owner===seat,hasCard:!!def,
       hasAction:!!act,unitBlocked:!!su?.fatigue||!!isPanic?.(su)||!(Number(su?.hp)>0),
-      needsTarget:!!act&&!self,hasTarget:!error,targetError:error,healing:!!act&&isRecovery(act),
+      needsTarget:!!act&&!self,hasTarget:!error,targetError:error,healing:!!act&&isRecovery(act),aid:!!act?.manaAid,
       mana:normalizeMana?.(st?.mana)?.[seat]?.cur,
       cost:mode==='attack' ? (act ? getActionCost?.(su,act)??Number(act.cost??0) : 0) : def?.cost,
-      actionText:act ? `${act.name||"技"} ${calcHitRateAdapter(su,act)}% ${self ? '' : actRangeLabel(act,su.owner)}${aim&&!error ? " → "+aim : ""}` : '',
+      actionText:act ? `${act.name||"技"}${act.manaAid?"（次の技−"+act.manaAid+"）":""} ${getActionCost(su,act)}マナ ${calcHitRateAdapter(su,act)}% ${self ? '' : actRangeLabel(act,su.owner)}${aim&&!error ? " → "+aim : ""}` : '',
       handLocked:index!=null&&!!isHandCardLocked?.(st,index,seat),
       evolutionReady:mode==='evolve'&&index!=null&&!!canSelectedHandEvolve?.(st,index),
       supportReady:mode==='support'&&!guide?.modeDisabled&&!!supportReadyByPlan?.(plan),
@@ -541,7 +543,7 @@ function updateHandDrawerPosition() {
       rate,
       range,
       dmgText: dmgBits.join(" / "),
-      effectText,
+      effectText: act.manaAid ? (act.addStatus==="aoe"?"範囲内の味方":"味方1体")+" 次の技−"+act.manaAid : effectText,
     };
   }
 
@@ -664,7 +666,7 @@ function updateHandDrawerPosition() {
 
       card.innerHTML = `
         <div class="aocTop">
-          <span class="aocCost">${String(actCost)}</span>
+          <span class="aocCost" style="${actCost<act.cost?'color:#7affcb':''}">${actCost<act.cost?act.cost+'→':''}${String(actCost)}</span>
           <span class="aocRate">命中${String(s.rate)}%</span>
         </div>
         <div class="aocName">${String(s.name)}</div>

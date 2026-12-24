@@ -418,6 +418,138 @@ async function lobby(p) {
   await p.waitForFunction(() => !testDb.get('rooms/1234/players/a').ready);
   checks++;
 }
+async function aid(p) {
+  await open(p, 'play.html?assist=1');
+  await p.waitForSelector('#aidList article');
+  assert.equal(await p.locator('#aidList article').count(), 3);
+  assert.equal(await p.innerText('#deckCount'), '30 / 30');
+  assert.ok((await p.isHidden('#create')) && (await p.isHidden('#joinForm')));
+  assert.ok(await p.isEnabled('#solo'));
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  await p.locator('#refreshDeck').tap();
+  assert.ok((await p.isVisible('#tryAid')) && (await p.isVisible('#create')));
+  await p.locator('#tryAid').tap();
+  assert.ok(await p.isVisible('#aidList'));
+  checks++;
+  await p.locator('#solo').tap();
+  await p.waitForURL('**/battle.html?**', { waitUntil: 'commit' });
+  assert.equal(new URL(p.url()).searchParams.get('solo'), '1');
+  await open(p, 'game.html?room=1234&player=a&gameMode=default');
+  await p.waitForFunction(
+    () =>
+      document.querySelectorAll('#board .cell[data-x]').length === 35 &&
+      document.querySelector('#battleConnection')?.hidden,
+  );
+  const state = () => p.evaluate(() => testDb.get('rooms/1234/game/state'));
+  const cell = (x, y) => p.locator('.cell[data-x="' + x + '"][data-y="' + y + '"]');
+  async function reset(cards, mana = 6, r = 25) {
+    await p.evaluate(
+      async ({ cards, mana, r }) => {
+        const { updateDoc } =
+          await import('https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js');
+        Math.random = () => (r - 0.5) / 100;
+        const units = cards.map(([cardId, x, y, owner = 'A'], i) => ({
+          id: 'u' + i,
+          cardId,
+          x,
+          y,
+          owner,
+          hp: 30,
+          sp: 20,
+          maxHp: 30,
+          maxSp: 20,
+          status: {},
+          fatigue: false,
+          panic: false,
+        }));
+        await updateDoc('rooms/1234/game/state', {
+          turn: 'A',
+          units,
+          hands: { A: ['aid_lamp'], B: [] },
+          mana: { A: { cur: mana, max: 6 }, B: { cur: 6, max: 6 } },
+        });
+      },
+      { cards, mana, r },
+    );
+    await p.waitForFunction(
+      (n) => document.querySelectorAll('#board .uOwner').length === n,
+      cards.length,
+    );
+  }
+  async function choose(x, y, index) {
+    const pos = await cell(x, y).boundingBox();
+    await p.mouse.move(pos.x + pos.width / 2, pos.y + pos.height / 2);
+    await p.mouse.down();
+    await p.waitForTimeout(580);
+    await p.mouse.up();
+    await p.locator('button[data-mode=attack]').tap({ timeout: 2200 });
+    const card = p.locator('.actionOrbitCard').nth(index);
+    await card.tap({ timeout: 2400 });
+    return card;
+  }
+  const apply = p.locator('.battleAttackApply');
+  const discounts = (s) => s.units.map((u) => u.status?.manaAid?.v || 0);
+  await reset([
+    ['aid_baton', 2, 4],
+    ['aid_sprout', 1, 5],
+    ['aid_baton', 3, 5, 'B'],
+  ]);
+  await p.locator('#handDrawerToggle').tap();
+  await p.locator('.stackHandCard').first().tap();
+  if (await p.isVisible('#handDrawer .stackHandCard')) await p.locator('#handDrawerToggle').tap();
+  await cell(2, 5).tap();
+  await p.waitForFunction(() => testDb.get('rooms/1234/game/state').units.length === 4, null, {
+    timeout: 2400,
+  });
+  assert.deepEqual(discounts(await state()), [1, 1, 0, 0]);
+  checks++;
+  const single = [
+    ['aid_sprout', 2, 4],
+    ['aid_baton', 2, 3],
+    ['aid_lamp', 2, 2, 'B'],
+  ];
+  await reset(single, 2);
+  await choose(2, 4, 0);
+  await cell(2, 3).tap();
+  assert.equal(await apply.innerText(), '支援決定');
+  await apply.tap();
+  assert.deepEqual(discounts(await state()), [0, 2, 0]);
+  assert.equal((await state()).mana.A.cur, 1);
+  assert.match(await p.innerText('#battleRollFx'), /次の技−2/);
+  checks++;
+  await choose(2, 3, 1);
+  await cell(2, 2).tap();
+  assert.match(await p.innerText('#battleAttackConfirmDock'), /1マナ/);
+  await apply.tap();
+  const after = await state();
+  assert.equal(after.mana.A.cur, 0);
+  assert.deepEqual(discounts(after), [0, 0, 0]);
+  assert.equal(after.lastRoll.actionName, '音速タクト');
+  checks++;
+  await reset(single, 6, 86);
+  await choose(2, 4, 0);
+  await cell(2, 3).tap();
+  await apply.tap();
+  assert.deepEqual(discounts(await state()), [0, 0, 0]);
+  assert.equal((await state()).lastRoll.hit, false);
+  checks++;
+  await reset([
+    ['aid_baton', 2, 4],
+    ['aid_lamp', 1, 3],
+    ['aid_lamp', 2, 3],
+    ['aid_lamp', 3, 3, 'B'],
+  ]);
+  await choose(2, 4, 0);
+  await apply.tap();
+  assert.deepEqual(discounts(await state()), [0, 1, 1, 0]);
+  checks++;
+  await p.locator('#endTurn').evaluate((button) => button.click());
+  await p.waitForFunction(() => testDb.get('rooms/1234/game/state').turn === 'B');
+  assert.deepEqual(discounts(await state()), [0, 0, 0, 0]);
+  checks++;
+}
+
 async function combat(p) {
   await open(p, 'game.html?room=1234&player=a&gameMode=default&combat=1');
   await p.waitForFunction(
@@ -428,9 +560,8 @@ async function combat(p) {
   async function reset(roll, enemy = false, status = {}, hp = 40) {
     await p.evaluate(
       async ({ roll, enemy, status, hp }) => {
-        const { updateDoc } = await import(
-          'https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js'
-        );
+        const { updateDoc } =
+          await import('https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js');
         const path = 'rooms/1234/game/state';
         Math.random = () => (roll - 0.5) / 100;
         const base = {
@@ -578,9 +709,8 @@ async function board(p) {
     }
     if (id === 'b') {
       await p.evaluate(async () => {
-        const { updateDoc } = await import(
-          'https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js'
-        );
+        const { updateDoc } =
+          await import('https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js');
         await updateDoc('rooms/1234/game/state', { turn: 'B', turnSeq: 2 });
       });
     }
@@ -616,7 +746,7 @@ async function result(p) {
     args: ['--disable-gpu'],
   });
   try {
-    for (const scenario of [starters, publications, play, lobby, board, combat, result, home]) {
+    for (const scenario of [starters, publications, play, lobby, board, aid, combat, result, home]) {
       const p = await setup(browser);
       try {
         await scenario(p);

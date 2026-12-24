@@ -1,15 +1,16 @@
+import { aidText } from "./mana_aid.js";
 import { createRollView, recordRoll, trackTargets } from "./roll_feedback.js?v=20261224_v151";
 import {normalizeGameMode,fenceBlocks,fenceEdges,goalDistances,fenceAtViewCell,damageTarget,validateFence,scoreInvasion,invasionWinner} from "./invasion_rules.js?v=2";
 import {createBattleConnection} from "./battle_connection.js?v=20261222_v140";
 import {rememberMatch,validPlayerId,validRoomCode} from "./room_session.js?v=20261222_v140";
-import { mergeBattleCardDefinitions } from "./battle_card_catalog.js?v=20261114_flow1";
+import { mergeBattleCardDefinitions } from "./battle_card_catalog.js?v=20261225_aid";
 import {isBattleCommandEvent} from "./battle_input.js?v=20261113_target_fix1";
 import { getCachedCardCollection } from "./card_catalog_cache.js?v=20261021_readfix1";
 ﻿// public/game.js
 // v20260725_dark_illusion_gen1
 // ...
 
-import { createGameUI } from "./game_ui.js?v=20261224_v151";
+import { createGameUI } from "./game_ui.js?v=20261225_aid";
 import { createBattleReadability } from "./battle_readability.js?v=20261126_invasion1";
 import { createOpponentHandView } from "./opponent_hand_ui.js?v=20261020a";
 import { spatialEffect, validSpatialMove, validSpatialSwap } from "./support_spatial_rules.js?v=20261019a";
@@ -36,7 +37,7 @@ import {
   isSupportCard,
   resolveSupportEffect,
   applyExSupport,
-} from "./support_core.js?v=20261224_v151";
+} from "./support_core.js?v=20261225_aid";
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js";
 import {
@@ -93,7 +94,7 @@ import {
   hasSeal,
   isOffensiveAction,
   canUseActionByStatus,
-  getActionCostWithStatus,
+  getActionCostWithStatus, canReceiveAid, grantAid, consumeAid,
   applyRageFailurePenalty,
   checkCounter,
   hasBrainwash,
@@ -103,7 +104,7 @@ import {
   blocksAssist,
   isAssistAction,
   normalizeStatusKey,
-} from "./game_state.js?v=20261126_invasion1";
+} from "./game_state.js?v=20261225_aid";
 
 // ===== Field system =====
 import {
@@ -447,6 +448,7 @@ function normalizeActionsForDef(def) {
   const keyOf = (a) =>
     [
       String(a?.name ?? ""),
+      String(a?.manaAid ?? ""),
       String(a?.cost ?? ""),
       String(a?.range ?? ""),
       String(a?.dmg ?? a?.damage ?? ""),
@@ -1741,6 +1743,7 @@ function setMode(m) {
 // =====================
 // 笘・action_text.js 繧｢繝繝励ち・亥他縺ｳ譁ｹ蟾ｮ逡ｰ繧貞精蜿趣ｼ・// =====================
 function actionEffectTextAdapter(act, unitOwner = seat) {
+  if (act?.manaAid) return aidText(act);
   if (!act) return "";
 
   const fn =
@@ -2345,6 +2348,7 @@ function statusIconItems(unit) {
   const st = getStatusLocal(unit);
   const keys = Object.keys(st || {});
   const order = [
+    "manaAid",
     "panic",
     "fatigue",
     "armor",
@@ -2398,6 +2402,7 @@ function statusIconItems(unit) {
     power: "威力",
     rage: "激怒",
     brainwash: "洗脳",
+    manaAid: "マナ支援",
     sludge: "ヘドロ",
     counter: "カウンター",
     seal: "封印",
@@ -2488,6 +2493,11 @@ function statusIconItems(unit) {
       text = statusPart(label, v ?? 20);
       title = "激怒: 技失敗時 HP-" + value;
       tone = "bad";
+    } else if (k === "manaAid") {
+      value = "−" + v;
+      text = "次の技" + value + "マナ";
+      title = text + "（今ターン1回・最低1）";
+      tone = "good";
     } else if (k === "sludge") {
       value = "+" + Math.trunc(Number(v ?? 1));
       text = statusPart(label, v ?? 1);
@@ -2565,7 +2575,7 @@ function statusIconsHtml(unit, opts = {}) {
     const value = compact ? "" : '<span class="statusChipText">' + escapeStatusHtml(it.text) + "</span>";
     const shortLabel = compact && opts.labels !== false ? '<span class="statusBoardLabel">' + escapeStatusHtml((it.label || it.key || "").slice(0, 2)) + "</span>" : "";
     return '<span class="statusChip ' + escapeStatusHtml(it.tone || "neutral") + ' statusType-' + escapeStatusHtml(statusIconClassName(it.key)) + '" title="' + title + '" aria-label="' + title + '">' +
-      '<span class="statusChipIcon">' + statusIconSketchHtml(it.key, it.icon) + "</span>" + shortLabel + value +
+      '<span class="statusChipIcon">' + (it.key==="manaAid" ? escapeStatusHtml(it.value) : statusIconSketchHtml(it.key, it.icon)) + "</span>" + shortLabel + value +
       "</span>";
   }).join("");
   if (!compact || items.length <= visible.length) return html;
@@ -3258,7 +3268,8 @@ function renderCardPreview(st) {
           escapeBattleHtml(effect || "追加効果なし") + '</div></div>';
       }).join("")
       : '<div class="bcSupport">技なし</div>';
-    body = '<div class="bcActs">' + actionHtml + '</div>';
+    const passive = Array.isArray(def.cardEffects) && def.cardEffects.some(e=>e?.type==="manaAid") ? '<div class="bcAct">'+escapeBattleHtml(def.desc)+'</div>' : '';
+    body = '<div class="bcActs">' + passive + actionHtml + '</div>';
   }
 
   cardPreviewEl.innerHTML =
@@ -3302,6 +3313,7 @@ function showCardDetail(cardId) {
     return;
   }
 
+  if (Array.isArray(d.cardEffects) && d.cardEffects.some(e=>e?.type==="manaAid")) html+=escapeBattleHtml(d.desc)+"<br>";
   html += '<br><b>技（行動）</b><br>';
 
   const acts = d.actions || [];
@@ -3370,13 +3382,14 @@ function showUnitDetail(u, st = currentState) {
     return;
   }
 
+  if (Array.isArray(def.cardEffects) && def.cardEffects.some(e=>e?.type==="manaAid")) html+=escapeBattleHtml(def.desc)+"<br>";
   html += '<b>技（行動）</b><br>';
 
   acts.forEach((a) => {
     const rangeLbl = actRangeLabel(a, u.owner);
     const rate = getActRate(a);
 
-    html += '【' + escapeBattleHtml(a.cost ?? "?") + '】' +
+    html += '【' + escapeBattleHtml(effectiveActionCost(u,a)) + '】' +
       escapeBattleHtml(a.name ?? "?") + ' (射程:' + escapeBattleHtml(rangeLbl) +
       ' 成功:' + escapeBattleHtml(rate) + '%)<br>';
 
@@ -4049,6 +4062,10 @@ function cardEffectTargets(s, source, eff) {
   const target = String(eff?.target || eff?.to || "self").toLowerCase();
   const alive = (u) => u && Number(u.hp) > 0 && !u.panic;
 
+  if (target === "adjacentallies") {
+    return units.filter(u=>canReceiveAid(source,u) &&
+      Math.abs(source.x-u.x)+Math.abs(source.y-u.y)===1);
+  }
   if (target === "self" || target === "source") return source ? [source] : [];
   if (target === "allyall" || target === "allallies" || target === "allies") {
     return units.filter((u) => alive(u) && normSeat(u.owner) === owner);
@@ -4095,6 +4112,12 @@ function applyOneCardEffect(s, source, eff, logLines) {
   const targets = cardEffectTargets(s, source, eff);
   const label = eff.name || eff.label || (cardName(source.cardId) + "の効果");
   let applied = false;
+
+  if (type === "manaaid") {
+    const recipients = targets.filter(t=>grantAid(source,t,Number(eff.amount)));
+    for (const t of recipients) logLines?.push("  → "+ label+"："+cardName(t.cardId)+" 次の技−"+eff.amount+"マナ");
+    return recipients.length>0;
+  }
 
   if (type === "draw") {
     const n = Math.max(1, Math.trunc(Number(eff.n ?? eff.draw ?? eff.amount ?? 1)));
@@ -4957,6 +4980,7 @@ function prepareActionReceipt(s, attacker, targets, act, evaded) {
   const { hpDelta, spDelta } = getActDeltas(act);
   const damage = hpDelta < 0 || spDelta < 0;
   const describe = trackTargets(targets, cardName, attacker);
+  const previousAid = targets.map(t=>t.status?.manaAid?.v || 0);
   const describeActor = trackTargets([attacker], cardName, attacker);
   const beforeActor = describeActor();
   const roll = s.lastRoll;
@@ -4981,6 +5005,12 @@ function prepareActionReceipt(s, attacker, targets, act, evaded) {
       }
     }
     let target = describe(healing && roll.hit);
+    if (act.manaAid && roll.hit) {
+      target = targets.map((t,i)=>{
+        const v = t.status?.manaAid?.v || 0;
+        return cardName(t.cardId) + (blocksAssist(t) ? " 失魂で無効" : " 次の技−"+v+"マナ"+(v===previousAid[i]?"（維持）":""));
+      }).join(" ／ ");
+    }
     if (!targets.includes(attacker) && beforeActor !== describeActor()) target += " ／ " + describeActor();
     recordRoll(s, roll, {from:attacker.owner,actor:cardName(attacker.cardId),target,reason,healing});
   };
@@ -5023,7 +5053,9 @@ function listTargetsForAoe(s, attacker, act) {
     const key = u.x + "," + u.y;
     if (!cells.has(key)) continue;
 
-    if (isAll) out.push(u);
+    if (act.manaAid) {
+      if (canReceiveAid(attacker,u)) out.push(u);
+    } else if (isAll) out.push(u);
     else {
       if (isRecovery(act) === (normSeat(u.owner) === normSeat(attacker.owner))) out.push(u);
     }
@@ -5145,6 +5177,9 @@ function getActFlatBonusValue(act, defVal = 10) {
 
 // addStatus を実処理へ落とし込む。
 function applyActAddStatusDirect({ s, attacker, target, act, logLines }) {
+  if (act.manaAid && grantAid(attacker,target,act.manaAid)) {
+    logLines.push("  → "+cardName(target.cardId)+" 次の技−"+act.manaAid+"マナ");
+  }
   const list = addStatusListFromAny(act?.addStatus);
   if (!list.length || !target) return;
 
@@ -5262,6 +5297,7 @@ async function execAttack(st) {
         const mana = normalizeMana(s.mana);
         if (mana?.[seat]?.cur < cost) return;
         s.mana = spendManaMut(s.mana, seat, cost);
+        consumeAid(attacker);
       }
 
       attacker.fatigue = true;
@@ -5275,6 +5311,7 @@ async function execAttack(st) {
     const mana = normalizeMana(s.mana);
     if (mana?.[seat]?.cur < cost) return;
     s.mana = spendManaMut(s.mana, seat, cost);
+    consumeAid(attacker);
 
     let brainwashRoll;
     if (
@@ -5317,7 +5354,7 @@ async function execAttack(st) {
       rr.hit &&
       targets.length === 1 &&
       targets[0] &&
-      targets[0].id !== attacker.id && !isRecovery(act2)
+      targets[0].id !== attacker.id && !isRecovery(act2) && !act2.manaAid
     ) {
       evaded = checkEvadeAdapter(targets[0]);
     }
@@ -5369,7 +5406,7 @@ async function execAttack(st) {
       }
 
       // 笘・ヵ繧｡繝ｳ繝悶Ν・郁ｿｽ蜉・会ｼ・5莉･荳翫〒螟ｱ謨励＠縺溘ｉ閾ｪ蛯ｷ
-      if (isFumble && !isRecovery(act2)) {
+      if (isFumble && !isRecovery(act2) && !act2.manaAid) {
         const { hpDelta, spDelta } = getActDeltas(act2);
 
         const selfItems = [];
@@ -5632,7 +5669,7 @@ async function execAttack(st) {
         ? targets[0].id
         : (targetIdSnap ?? targets[0]?.id ?? null);
 
-    s.lastHit = {
+    if (!act2.manaAid) s.lastHit = {
       at: nowMs(),
       attackerId: attacker.id,
       targetId: counterItems.length ? attacker.id : primaryTargetId || (targets[0]?.id ?? null),
@@ -6147,7 +6184,8 @@ function targetError(st, unit, act, target) {
   if (isSelfRange(act.range)) return "";
   if (actFlags(act).aoe) return listTargetsForAoe(st,unit,act).length ? "" : "範囲内に対象なし";
   if (!target || !(Number(target.hp)>0))
-    return isRecovery(act) ? "範囲内の味方をタップ" : "盤面の対象をタップ";
+    return isRecovery(act) || act.manaAid ? "範囲内の味方をタップ" : "盤面の対象をタップ";
+  if (act.manaAid && !canReceiveAid(unit,target)) return "自分以外の未行動の味方を選択";
   if (isRecovery(act) && target.owner!==unit.owner) return "味方を選択";
   if (!actAllowsAllyTarget(act) && target.owner===unit.owner) return "敵を選択";
   if (!inActionRange(unit,target.x,target.y,act.range)) return "射程外";
@@ -6156,6 +6194,7 @@ function targetError(st, unit, act, target) {
 }
 
 function actAllowsAllyTarget(act) {
+  if (act?.manaAid) return true;
   if (!act) return false;
 
   const { hpDelta, spDelta } = getActDeltas(act);
@@ -6323,7 +6362,7 @@ function listCpuLegalAttacks(st, u) {
 
     for (const t of st.units || []) {
       if (!t || Number(t.hp) <= 0) continue;
-      if (isRecovery(act) !== (normSeat(t.owner) === actor)) continue;
+      if ((isRecovery(act) || !!act.manaAid) !== (normSeat(t.owner) === actor)) continue;
       if (targetError(st,u,act,t)) continue;
       out.push({ attackerId: u.id, actionIndex: i, targetId: t.id, targets: [t.id] });
     }
@@ -6688,6 +6727,7 @@ async function executeCpuAttack(actorSeat, attackerId, actionIndex, targetId) {
       const mana = normalizeMana(s.mana);
       if (mana?.[actor]?.cur < cost) return;
       s.mana = spendManaMut(s.mana, actor, cost);
+      consumeAid(attacker);
       attacker.fatigue = true;
       logPush(s, "[" + actor + "] CPU action sealed: " + cardName(attacker.cardId));
       tx.set(stateRef, s, { merge: true });
@@ -6714,6 +6754,7 @@ async function executeCpuAttack(actorSeat, attackerId, actionIndex, targetId) {
     if (!targets.length) return;
 
     s.mana = spendManaMut(s.mana, actor, cost);
+    consumeAid(attacker);
 
     const rate = calcHitRateAdapter(attacker, act);
     const rr = rollHit(rate);
@@ -6871,7 +6912,7 @@ async function executeCpuAttack(actorSeat, attackerId, actionIndex, targetId) {
       finishRoll(counterItems.length, hitItems);
       const targetName = targets.length === 1 && targets[0] ? cardName(targets[0].cardId) : "targets:" + targets.length;
       logLines.push("[" + actor + "] CPU attack hit: " + label + " -> " + targetName);
-      s.lastHit = {
+      if (!act.manaAid) s.lastHit = {
         at: nowMs(),
         attackerId: attacker.id,
         targetId: counterItems.length ? attacker.id : targets[0]?.id ?? null,

@@ -420,21 +420,10 @@ async function lobby(p) {
 }
 async function aid(p) {
   await open(p, 'play.html?assist=1');
-  await p.waitForSelector('#aidList article');
-  assert.equal(await p.locator('#aidList article').count(), 3);
-  assert.equal(await p.innerText('#deckCount'), '30 / 30');
-  assert.ok((await p.isHidden('#create')) && (await p.isHidden('#joinForm')));
-  assert.ok(await p.isEnabled('#solo'));
-  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-
-  await p.locator('#refreshDeck').tap();
-  assert.ok((await p.isVisible('#tryAid')) && (await p.isVisible('#create')));
-  await p.locator('#tryAid').tap();
-  assert.ok(await p.isVisible('#aidList'));
+  await p.waitForSelector('[data-play-ready]');
+  assert.equal(await p.locator('#tryAid,#aidList').count(), 0);
+  assert.ok(!(await p.innerText('body')).includes('マナ支援隊'));
   checks++;
-  await p.locator('#solo').tap();
-  await p.waitForURL('**/battle.html?**', { waitUntil: 'commit' });
-  assert.equal(new URL(p.url()).searchParams.get('solo'), '1');
   await open(p, 'game.html?room=1234&player=a&gameMode=default');
   await p.waitForFunction(
     () =>

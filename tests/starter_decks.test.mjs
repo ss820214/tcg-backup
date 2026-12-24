@@ -32,9 +32,10 @@ for (const starter of STARTERS)
     assert.equal(selection.deckTitle, starter.title);
     assert.equal(selection.exSupport, '');
     assert.deepEqual(copy.deck, selection.deck);
-    delete selection.deck.normal_arm;
-    copy.deck.normal_arm = 1;
-    assert.equal(deck.normal_arm, 4);
+    const first = Object.keys(deck)[0];
+    delete selection.deck[first];
+    copy.deck[first] = 1;
+    assert.equal(deck[first], 4);
     assert.throws(() => privateStarter(starter, '', 'user', 111));
   });
 test('three distinct recipes match the proposed starters', () => {
@@ -45,10 +46,11 @@ test('three distinct recipes match the proposed starters', () => {
   assert.deepEqual(
     STARTERS.map((x) => Object.keys(x.deck).join(',')),
     [
-      'normal_arm,rare_arm,itou1,nabe_tate,kenkyuui,s003,s007,s012',
-      'nabe_tate,itou1,mamoru_kun,kenkyuui,normal_arm,s002,s003,s007',
-      'wind1,sennpuuki,normal_arm,nabe_tate,kenkyuui,s010,s011,s002',
+      'kunnrennhei,normal_arm,rare_arm,sito,list_cutter,s003,s007,s012',
+      'nabe_tate,itou1,mamoru_kun,normal_bokusi,sendousi,s002,s003,s007',
+      'wind1,ninja1,plug,INV1,sennpuuki,s010,s011,s002',
     ],
   );
+  assert.deepEqual(STARTERS.map((s) => s.elements), ['火・闇', '水・光', '風・雷']);
   for (const s of STARTERS) assert.deepEqual(Object.values(s.deck), [4, 4, 4, 4, 4, 4, 4, 2]);
 });

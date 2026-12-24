@@ -1,4 +1,4 @@
-import { STARTERS } from "./starter_decks.js";
+import { STARTERS } from "./starter_decks.js?v=20261225_pairs";
 import { catalogue } from "./deck_publication.js";
 import {validDeckMap} from './starter_practice.js?v=20261222_v140';
 import {createRoomService,rememberMatch,forgetMatch,validRoomCode,validPlayerId} from "./room_session.js?v=20261222_v140";

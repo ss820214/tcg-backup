@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AID_TRIAL, AID_CARDS } from '../public/mana_aid.js';
-import { validDeckMap } from '../public/starter_practice.js';
+import { AID_CARDS } from '../public/mana_aid.js';
 import { mergeBattleCardDefinitions } from '../public/battle_card_catalog.js';
 import {
   clearStatuses,
@@ -15,12 +14,10 @@ const caster = { id: 'caster', owner: 'A' };
 const ally = () => ({ id: 'ally', owner: 'A', hp: 20, sp: 10, status: {} });
 const cost = (u, n) => getActionCostWithStatus(u, { cost: n });
 
-test('three playable examples in one valid temporary deck', () => {
-  assert.ok(validDeckMap(AID_TRIAL.deck));
+test('three standalone mana support cards', () => {
   const defs = mergeBattleCardDefinitions({}, {});
   assert.equal(Object.keys(AID_CARDS).length, 3);
   for (const id of Object.keys(AID_CARDS)) {
-    assert.equal(AID_TRIAL.deck[id], 4);
     assert.equal(defs[id].name, AID_CARDS[id].name);
   }
   assert.ok(isAssistAction(defs.aid_sprout.actions[0]));

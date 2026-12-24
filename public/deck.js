@@ -30,6 +30,7 @@ import {
 } from "./action_text.js?v=20260827_jewel1";
 import { cardArtImgHtml } from "./card_art.js?v=20260828_jewel_art1";
 import { FAIRY_TALE_CARDS } from "./fairy_tale_cards.js?v=20260726_fairy_rate_down1";
+import { AID_CARDS } from "./mana_aid.js?v=20261225_pairs";
 import { JEWEL_CARDS } from "./jewel_cards.js?v=20260828_jewel_art1";
 import { STARTER_SUPPORT_CARD_MAP } from "./starter_support_cards.js?v=20260706_starter_support_all1";
 import {
@@ -41,7 +42,7 @@ import {
   isStarterCardDef,
   YOU_CARD_ID,
   normalizeYouCard,
-} from "./user_store.js?v=20261116_v122";
+} from "./user_store.js?v=20261116_v122_pairs";
 import { initPostBox } from "./post_box.js?v=20261017_asyncfix3";
 
 import { TutorialSystem } from "./tutorial.js?v=20260626";
@@ -7457,6 +7458,7 @@ async function loadCards() {
     ...base,
     ...FAIRY_TALE_CARDS,
     ...JEWEL_CARDS,
+    ...AID_CARDS,
   });
 
   // 一般ユーザーは hidden カードを見せない
@@ -7864,7 +7866,7 @@ function showCardDetail(cardId) {
   `;
 
   // サポート/effect 表示
-  const effText = supportSummaryText(d);
+  const effText = AID_CARDS[cardId]?.desc || supportSummaryText(d);
   if (effText) {
     html += `<div class="deckDetailSection"><b>効果</b><br>${esc(effText)}</div>`;
   }

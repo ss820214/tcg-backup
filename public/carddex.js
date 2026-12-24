@@ -3,6 +3,7 @@ import { db, ensureSignedIn } from "./auth.js?v=20260627_perm1";
 import { collection, getDocs } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
 import { cardArtImgHtml } from "./card_art.js?v=20260828_jewel_art1";
 import { FAIRY_TALE_CARDS } from "./fairy_tale_cards.js?v=20260726_fairy_rate_down1";
+import { AID_CARDS } from "./mana_aid.js?v=20261225_pairs";
 import { JEWEL_CARDS } from "./jewel_cards.js?v=20260828_jewel_art1";
 import { STARTER_SUPPORT_CARD_MAP } from "./starter_support_cards.js?v=20260706_starter_support_all1";
 import { supportEffectTextJa } from "./support_text.js?v=20260827_jewel1";
@@ -12,7 +13,7 @@ import {
   isFairyTaleCardId,
   isStarterCardDef,
   YOU_CARD_ID,
-} from "./user_store.js?v=20260906_curse1";
+} from "./user_store.js?v=20260906_curse1_pairs";
 
 const ATTR_COLORS = {
   火: "#ff5d65",
@@ -208,6 +209,7 @@ async function loadCards() {
     ...base,
     ...FAIRY_TALE_CARDS,
     ...JEWEL_CARDS,
+    ...AID_CARDS,
   });
 }
 

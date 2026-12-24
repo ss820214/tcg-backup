@@ -43,6 +43,10 @@ export const YOU_UPGRADE_COSTS = {
 export const STARTER_OWNED_VERSION = "20260705_starter_support30_v1";
 export const STARTER_CARD_IDS = [
   "kummernhei",
+  "kunnrennhei",
+  "aid_lamp",
+  "aid_sprout",
+  "aid_baton",
   "normal_arm",
   "rare_arm",
   "nabe_tate",

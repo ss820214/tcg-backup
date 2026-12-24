@@ -1,4 +1,3 @@
-import { AID_TRIAL, AID_CARDS } from './mana_aid.js';
 import { ensureSignedIn, auth, db } from './auth.js?v=20260627_user1';
 import {
   doc,
@@ -18,8 +17,8 @@ import {
   validRoomCode,
 } from './room_session.js?v=20261222_v140';
 import { PRACTICE_DECK, validDeckMap } from './starter_practice.js?v=20261222_v140';
-import { createPicker } from './starter_picker.js';
-import { useStarter } from './starter_decks.js';
+import { createPicker } from './starter_picker.js?v=20261225_pairs';
+import { useStarter } from './starter_decks.js?v=20261225_pairs';
 import { normalizeGameMode } from './invasion_rules.js?v=2';
 
 const $ = (id) => document.getElementById(id);
@@ -59,7 +58,7 @@ const save = (key, value) => {
     /* An established seat is still usable. */
   }
 };
-let starter = query.get('assist') === '1' ? AID_TRIAL : null,
+let starter = null,
   practice = false,
   busy = false,
   lookup = 0;
@@ -83,26 +82,17 @@ function info() {
   $('deckTitle').textContent = deckTitle;
   $('deckStatus').dataset.valid = String(valid);
   const temporary = practice || !!starter;
-  const trial = starter === AID_TRIAL;
-  $('aidList').hidden = !trial;
-  $('tryAid').hidden = trial;
-  $('tryAid').disabled = busy;
-  $('aidTip').hidden = !trial;
-  $('create').hidden = trial;
-  $('joinForm').hidden = trial;
-  $('deckStatus').textContent = trial
-    ? '未行動の味方の技を、このターン1回だけ軽くします。最低1マナ。重ねた場合は強い方が残ります。'
-    : starter
-      ? 'スターター選択中。' + (mode() === 'invasion' ? starter.invasion : starter.goal + '。')
-      : practice
-        ? '練習用の30枚です。編集中のデッキはそのまま残ります。'
-        : valid
-          ? '準備完了。このデッキで対戦できます。'
-          : !count
-            ? 'スターターを選ぶと、そのまま対戦できます。'
-            : count < 30
-              ? 'あと' + (30 - count) + '枚です。同じカードは4枚まで。'
-              : '30枚、同じカードは4枚までに調整してください。';
+  $('deckStatus').textContent = starter
+    ? 'スターター選択中。' + (mode() === 'invasion' ? starter.invasion : starter.goal + '。')
+    : practice
+      ? '練習用の30枚です。編集中のデッキはそのまま残ります。'
+      : valid
+        ? '準備完了。このデッキで対戦できます。'
+        : !count
+          ? 'スターターを選ぶと、そのまま対戦できます。'
+          : count < 30
+            ? 'あと' + (30 - count) + '枚です。同じカードは4枚まで。'
+            : '30枚、同じカードは4枚までに調整してください。';
   $('connection').hidden = navigator.onLine;
   $('openStarters').disabled = busy;
   $('practiceDeck').hidden = temporary;
@@ -111,7 +101,6 @@ function info() {
   $('chosenDeckConfirm').hidden = !confirmation || temporary || !valid;
   for (const id of ['solo', 'create', 'join'])
     $(id).disabled = busy || !valid || !navigator.onLine || !$('chosenDeckConfirm').hidden;
-  if (trial) $('create').disabled = $('join').disabled = true;
   $('resumeMatch').disabled = busy || !navigator.onLine;
   for (const el of document.querySelectorAll(
     'input,#refreshDeck,#practiceDeck,#restoreDraft,#confirmDeck',
@@ -136,32 +125,6 @@ const openStarters = createPicker({
 });
 $('openStarters').onclick = () => {
   if (!busy) openStarters(starter);
-};
-for (const card of Object.values(AID_CARDS)) {
-  const row = document.createElement('article');
-  const action = card.actions.find((a) => a.manaAid);
-  const badge = document.createElement('b');
-  badge.textContent = card.type;
-  const title = document.createElement('strong');
-  title.textContent = card.name;
-  const meta = document.createElement('small');
-  meta.textContent = '召喚 ' + card.cost + '　HP ' + card.hp + '　SP ' + card.sp;
-  const skill = document.createElement('span');
-  skill.textContent = action
-    ? action.name + '　1マナ・' + action.rate + '%'
-    : '灯りのおすそ分け　登場時・確定';
-  const desc = document.createElement('p');
-  desc.textContent = card.desc;
-  row.append(badge, title, meta, skill, desc);
-  $('aidList').append(row);
-}
-$('tryAid').onclick = () => {
-  if (busy) return;
-  practice = false;
-  starter = AID_TRIAL;
-  msg('');
-  info();
-  $('deckHeading').scrollIntoView({ block: 'start' });
 };
 $('practiceDeck').onclick = () => {
   starter = null;
@@ -234,7 +197,6 @@ function newCode() {
   return String(1000 + Math.floor(Math.random() * 9000));
 }
 async function start(kind) {
-  if (starter === AID_TRIAL && kind !== 'solo') return;
   if (busy || !info() || !navigator.onLine || !$('chosenDeckConfirm').hidden) return;
   let code = kind === 'join' ? codeDigits($('joinCode').value) : newCode();
   if (!validRoomCode(code)) {
@@ -381,8 +343,7 @@ $('reload').hidden = true;
 document.body.dataset.playReady = 'true';
 if (
   query.get('starters') === '1' ||
-  (!starter &&
-    !read('tcg_starters_seen_v150') &&
+  (!read('tcg_starters_seen_v150') &&
     !query.has('code') &&
     !confirmation &&
     !read(BACKUP) &&

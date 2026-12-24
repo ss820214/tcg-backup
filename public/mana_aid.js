@@ -73,19 +73,6 @@ export const AID_CARDS = {
     [aid('一斉奏法', 90, 'front1+lf1+rf1', 1, true), attack('音速タクト', 3, 55, -30)],
   ),
 };
-export const AID_TRIAL = {
-  title: '【体験】マナ支援隊',
-  deck: {
-    aid_lamp: 4,
-    aid_sprout: 4,
-    aid_baton: 4,
-    normal_arm: 4,
-    rare_arm: 4,
-    mamoru_kun: 4,
-    kenkyuui: 4,
-    s002: 2,
-  },
-};
 export function aidText(act) {
   if (!act?.manaAid) return '';
   return (

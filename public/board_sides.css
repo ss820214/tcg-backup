@@ -1,0 +1,156 @@
+/* Side is shown by a word and the whole card. Attribute lives on the cost. */
+#app #board .cell .unitBox[data-side] {
+  --side: #62e8ce;
+  --surface: #0a2c32;
+  --row: 16px;
+  --bar: 14px;
+  container-type: size;
+  padding: 0 !important;
+  gap: 0 !important;
+  grid-template-rows: auto minmax(0, 1fr) auto !important;
+  background: var(--surface) !important;
+  border-color: var(--side) !important;
+}
+#app #board .cell .unitBox[data-side='theirs'] {
+  --side: #ffa093;
+  --surface: #361b29;
+}
+#app #board .cell.selUnit .unitBox[data-side] {
+  outline-offset: 0 !important;
+}
+#app #board .cell .unitBox[data-side] .uOwner {
+  all: unset !important;
+  display: flex !important;
+  grid-row: 1 !important;
+  align-items: center !important;
+  gap: 2px !important;
+  padding: 0 2px !important;
+  background: var(--side) !important;
+  color: #061722 !important;
+  font: 900 11px/1 system-ui !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+}
+#app #board .unitBox[data-side] .sideText {
+  white-space: nowrap;
+  flex: none;
+}
+#app #board .cell .unitBox[data-side] .uOwner .uCost {
+  display: block !important;
+  flex: none !important;
+  width: auto !important;
+  background: #091421 !important;
+  color: white !important;
+  opacity: 1 !important;
+  border-left: 3px solid var(--unit-attr) !important;
+  padding: 0 2px !important;
+  border-radius: 3px !important;
+}
+#app #board .cell .unitBox[data-side] .uOwner .uIcons {
+  display: flex !important;
+  flex: 1 !important;
+  min-width: 0 !important;
+  background: transparent !important;
+  height: 100% !important;
+  min-height: 0 !important;
+}
+#app #board .cell .unitBox[data-side] .uSelectionMark {
+  color: #061722 !important;
+}
+#app #board .cell .unitBox[data-side] .uSelectionMark:empty {
+  display: none !important;
+}
+#app #board .cell .unitBox[data-side] .uTop {
+  grid-row: 2 !important;
+  grid-template-columns: 1fr !important;
+  align-items: center !important;
+  padding: 0 2px !important;
+  box-sizing: border-box !important;
+}
+#app #board .cell .unitBox[data-side] .uName {
+  align-self: center !important;
+  text-align: center !important;
+  font-size: clamp(8px, 15cqw, 12px) !important;
+  line-height: 1.06 !important;
+}
+#app #board .cell .unitBox[data-side] .uHPWrap {
+  grid-row: 3 !important;
+  box-sizing: border-box !important;
+  padding: 0 2px 1px !important;
+  grid-template-rows: repeat(2, var(--bar)) !important;
+  gap: 1px !important;
+  height: calc(2 * var(--bar) + 2px) !important;
+  min-height: 0 !important;
+  max-height: none !important;
+}
+#app #board .cell .unitBox[data-side] :is(.uStatRow, .uStatBar, .uStatOverlay, .uStatLabel) {
+  height: var(--bar) !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  line-height: var(--bar) !important;
+}
+@media (max-width: 760px) {
+  #app #board .cell .unitBox[data-side] {
+    --row: 13px;
+    --bar: 11px;
+  }
+  #app #board .cell .unitBox[data-side] .uOwner {
+    font-size: 9px !important;
+    gap: 1px !important;
+  }
+}
+@container (height < 53px) {
+  #app #board .cell .unitBox[data-side] .uName {
+    font-size: 8px !important;
+    white-space: nowrap !important;
+    display: block !important;
+  }
+}
+@container (width < 49px) {
+  #app #board .cell .unitBox[data-side] .uOwner .uCost {
+    display: none !important;
+  }
+  #app #board .cell .unitBox[data-side] .uOwner {
+    padding: 0 1px !important;
+    font-size: 8px !important;
+  }
+}
+#app #board .cell .unitBox[data-side] .uOwner {
+  height: var(--row) !important;
+}
+@container (height < 53px) {
+  #app #board .cell .unitBox[data-side] .uOwner {
+    --row: 10px;
+    font-size: 8px !important;
+  }
+  #app #board .cell .unitBox[data-side] .uHPWrap {
+    --bar: 9px;
+  }
+}
+@container (height < 39px) {
+  #app #board .cell .unitBox[data-side] .uOwner {
+    --row: 9px;
+  }
+  #app #board .cell .unitBox[data-side] .uHPWrap {
+    --bar: 7px;
+    gap: 0 !important;
+    height: 14px !important;
+    padding: 0 !important;
+  }
+  #app #board .cell .unitBox[data-side] .uStatOverlay {
+    font-size: 7px !important;
+  }
+  #app #board .cell .unitBox[data-side] .uName {
+    font-size: 7px !important;
+  }
+}
+
+@container (height < 31px) {
+  #app #board .cell .unitBox[data-side] .uOwner {
+    --row: 8px;
+    font-size: 7px !important;
+  }
+  #app #board .cell .unitBox[data-side] .uName {
+    line-height: 1 !important;
+  }
+}

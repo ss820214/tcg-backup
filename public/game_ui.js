@@ -1154,7 +1154,7 @@ function updateHandDrawerPosition() {
       cost.className = "uCost";
       cost.textContent = String(def.cost ?? "?");
 
-      top.appendChild(cost);
+
       box.appendChild(top);
 
       // name
@@ -1165,7 +1165,7 @@ function updateHandDrawerPosition() {
       const marker=document.createElement("span");marker.className="uSelectionMark";
       marker.textContent=u.id===getSelectedUnitId()?"✓":u.id===getSelectedTargetId()?"◎":"";
       marker.setAttribute("aria-label",u.id===getSelectedUnitId()?"選択中":u.id===getSelectedTargetId()?"対象":"");
-      top.appendChild(marker);
+
 
       // hp/sp
       const hpWrap = document.createElement("div");
@@ -1220,16 +1220,20 @@ function updateHandDrawerPosition() {
 
       ic.innerHTML = icons;
       if (icons) ic.title = statusIconsText ? statusIconsText(u) || "" : "";
-      box.appendChild(ic);
-      // owner ribbon
+
+      // Ownership is relative to the viewer, independent of attribute and turn.
+      const mine = u.owner === seat;
+      const label = mine ? "自分" : "相手";
+      box.dataset.side = mine ? "mine" : "theirs";
+      box.title = label + "・" + box.title;
       const owner = document.createElement("div");
-      owner.className = "uOwner " + (u.owner === seat ? "you" : "enemy");
-
-      const left = document.createElement("div");
-      left.textContent = u.owner === seat ? "YOU" : "ENEMY";
-
-      owner.appendChild(left);
-      box.appendChild(owner);
+      owner.className = "uOwner " + (mine ? "you" : "enemy");
+      const side = document.createElement("span");
+      side.className = "sideText";
+      side.textContent = label;
+      cost.title = t + "属性・召喚 " + cost.textContent;
+      owner.append(side, ic, marker, cost);
+      box.prepend(owner);
 
       // click
       // 長押しクイック（短押し＝通常選択）

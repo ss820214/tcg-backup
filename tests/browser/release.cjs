@@ -746,7 +746,18 @@ async function result(p) {
     args: ['--disable-gpu'],
   });
   try {
-    for (const scenario of [starters, publications, play, lobby, board, aid, combat, result, home]) {
+    for (const scenario of [
+      starters,
+      publications,
+      play,
+      lobby,
+      board,
+      aid,
+      combat,
+      sides,
+      result,
+      home,
+    ]) {
       const p = await setup(browser);
       try {
         await scenario(p);
@@ -767,3 +778,67 @@ async function result(p) {
   console.error(e);
   process.exitCode = 1;
 });
+async function sides(p) {
+  for (const [player, mode, w, h] of [
+    ['a', 'default', 360, 675],
+    ['b', 'invasion', 360, 675],
+    ['a', 'invasion', 320, 568],
+    ['b', 'default', 320, 568],
+    ['a', 'default', 1280, 860],
+  ]) {
+    await p.setViewportSize({ width: w, height: h });
+    await open(p, 'game.html?combat=1&room=1234&player=' + player + '&gameMode=' + mode);
+    await p.waitForFunction(
+      () =>
+        document.querySelector('#board .cell[data-x]') &&
+        document.querySelector('#battleConnection')?.hidden,
+    );
+    await p.evaluate(async () => {
+      const { updateDoc } =
+        await import('https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js');
+      const units = ['A', 'B', 'A', 'B', 'A', 'B'].map((owner, i) => ({
+        owner,
+        id: String(i),
+        cardId: 'nabe_tate',
+        x: (i % 3) + 1,
+        y: Math.floor(i / 3) + 2,
+        hp: 60,
+        sp: 40,
+        maxHp: 70,
+        maxSp: 40,
+        fatigue: i === 2,
+        status: i === 3 ? { manaAid: { v: 1 } } : {},
+      }));
+      await updateDoc('rooms/1234/game/state', { turn: 'A', units });
+    });
+    await p.waitForSelector('.uOwner', { state: 'attached' });
+    assert.equal(await p.locator('.uOwner:visible').count(), 6);
+    assert.equal(await p.locator('.sideText').getByText('自分', { exact: true }).count(), 3);
+    const valid = await p.evaluate((player) => {
+      const units = testDb.get('rooms/1234/game/state').units;
+      return [...document.querySelectorAll('.unitBox')].every((box) => {
+        const label = box.querySelector('.sideText');
+        const name = box.querySelector('.uName').getBoundingClientRect();
+        const cell = box.closest('.cell');
+        const flip = player === 'b';
+        const max = document.querySelectorAll('#board .cell').length === 81 ? 8 : 4;
+        const unit = units.find(
+          (u) =>
+            u.x === +cell.dataset.x &&
+            u.y === (flip ? (max === 8 ? 8 : 6) - cell.dataset.y : +cell.dataset.y),
+        );
+        const correct = unit?.owner === player.toUpperCase() ? '自分' : '相手';
+        return (
+          !!unit &&
+          label.textContent === correct &&
+          label.getBoundingClientRect().bottom <= name.top + 1 &&
+          name.bottom <= box.querySelector('.uHPWrap').getBoundingClientRect().top + 1 &&
+          box.querySelector('.uHPWrap').getBoundingClientRect().bottom <=
+            box.getBoundingClientRect().bottom + 1
+        );
+      });
+    }, player);
+    assert.ok(valid, mode + ' ' + w);
+    checks++;
+  }
+}

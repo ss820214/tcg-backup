@@ -9,6 +9,7 @@ on:
       - release/v1.5.0-rc1
       - release/v1.5.1-rc1
       - release/v1.5.1-aid
+      - release/v1.5.1-sides
   workflow_dispatch:
 
 permissions:
@@ -86,7 +87,7 @@ jobs:
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_TCG_0BATO }}
-          channelId: ${{ github.ref_name == 'release/v1.5.1-aid' && 'rc-aid' || github.ref_name == 'release/v1.5.1-rc1' && 'rc-v151' || github.ref_name == 'release/v1.5.0-rc1' && 'rc-v150' || github.ref_name == 'release/v1.4.1-rc1' && 'rc-v141' || github.ref_name == 'release/v1.4.0-rc1' && 'rc-v140' || 'preview' }}
+          channelId: ${{ github.ref_name == 'release/v1.5.1-sides' && 'rc-sides' || github.ref_name == 'release/v1.5.1-aid' && 'rc-aid' || github.ref_name == 'release/v1.5.1-rc1' && 'rc-v151' || github.ref_name == 'release/v1.5.0-rc1' && 'rc-v150' || github.ref_name == 'release/v1.4.1-rc1' && 'rc-v141' || github.ref_name == 'release/v1.4.0-rc1' && 'rc-v140' || 'preview' }}
           projectId: tcg-0bato
           expires: ${{ startsWith(github.ref_name, 'release/') && '7d' || '30d' }}
 
